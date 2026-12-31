@@ -150,6 +150,7 @@ class MainActivity : Activity() {
             open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
         }
         if (PairService.state.startsWith("FAILED")) text(PairService.state.removePrefix("FAILED: "), color = red)
+        report()
     }
 
     private fun ready() {
@@ -170,9 +171,13 @@ class MainActivity : Activity() {
             text("Developer options बंद हैं। ✓", 14f, green)
         }
         recordings()
+        report()
+    }
+
+    private fun report() {
         if (Now.notes.isNotEmpty()) button("रिपोर्ट कॉपी करें") {
             // The phone's model, how loud each side was, and errors. No sound and nothing personal.
-            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.2\n" +
+            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.3\n" +
                 "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
             Toast.makeText(this, "कॉपी हो गई", Toast.LENGTH_SHORT).show()

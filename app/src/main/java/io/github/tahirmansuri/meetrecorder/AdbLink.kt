@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
+import io.github.muntashirakon.adb.android.AdbMdns
 import io.github.tahirmansuri.meetrecorder.shell.SoundPipe
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -24,6 +25,7 @@ import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /** The phone's own debugging service, reached from inside the phone. */
@@ -74,10 +76,45 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
 
     /** The first connection, straight after pairing. Leaves the phone ready for recordings without Wi-Fi. */
     fun finishPairing() {
-        if (!connectTls(context, 20_000)) throw IOException("फ़ोन से जुड़ाव नहीं बना")
+        connectWireless()
         val answer = run("pm grant ${context.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
+        Now.notes += "grant: ${answer.trim().ifEmpty { "ok" }}"
         if (!Switches.allowed(context)) throw IOException("इजाज़त नहीं मिली: $answer")
-        listenOnPort()
+        // The setup is complete here. If the port fails, the first recording tries it again.
+        try { listenOnPort() } catch (error: Exception) { Now.notes += "port: $error" }
+    }
+
+    /** Finds the port that the phone announces on the Wi-Fi, and connects to it. */
+    private fun connectWireless() {
+        var problem = "Wireless debugging का पोर्ट नहीं मिला। वह ऑन है?"
+        for (attempt in 1..4) {
+            val found = LinkedBlockingQueue<Pair<String, Int>>()
+            val finder = AdbMdns(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT) { address, port ->
+                val host = address?.hostAddress
+                if (host != null && port > 0) found.offer(host to port)
+            }
+            finder.start()
+            try {
+                val (host, port) = found.poll(8, TimeUnit.SECONDS) ?: continue
+                for (name in listOf(host, "127.0.0.1")) {
+                    try {
+                        leave()
+                        if (connect(name, port)) {
+                            Now.notes += "connected on port $port"
+                            return
+                        }
+                        problem = "फ़ोन ने जवाब नहीं दिया"
+                    } catch (error: Exception) {
+                        problem = error.message ?: error.javaClass.simpleName
+                    }
+                    Now.notes += "connect $attempt $name:$port: $problem"
+                }
+            } finally {
+                finder.stop()
+            }
+            Thread.sleep(1000)
+        }
+        throw IOException(problem)
     }
 
     /** Until the next restart, the phone then accepts connections from itself without Wi-Fi. */
@@ -105,7 +142,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
             if (!onWifi()) throw IOException("फ़ोन रीस्टार्ट होने के बाद पहली रिकॉर्डिंग के समय Wi-Fi से जुड़े रहना ज़रूरी है। " +
                 "किसी भी Wi-Fi से जुड़कर फिर कोशिश करें।")
             Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
-            if (!connectTls(context, 25_000)) throw IOException("Wireless debugging से जुड़ाव नहीं बना")
+            connectWireless()
             listenOnPort()
             Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 0)
         }

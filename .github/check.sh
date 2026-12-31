@@ -27,8 +27,24 @@ adb exec-out screencap -p > /tmp/setup.png
 tap "जोड़ना शुरू करें" || bad "no setup button"; sleep 3; adb shell pidof $ID >/dev/null || bad "closed while waiting for the code"
 adb shell dumpsys notification --noredact | grep -q "Pair device with pairing code" || bad "no setup notification"
 echo "The setup notification is there."
-# The rest of the pairing needs a real phone. Its result is this permission:
-adb shell pm grant $ID android.permission.WRITE_SECURE_SETTINGS
+# Real pairing: open the page with the code, read the code from the screen, and hand it to the app.
+adb root; sleep 3; adb wait-for-device
+adb shell settings put global adb_wifi_enabled 1; tap "^Allow$" 6 || true
+send() { adb shell am start-foreground-service -n $ID/.PairService --ez keep true --es code "$1" >/dev/null; }
+page() {
+  adb shell am start -S -n com.android.settings/.SubSettings --es :settings:show_fragment com.android.settings.development.WirelessDebuggingFragment >/dev/null
+  sleep 3; tap "Pair device with pairing code" 15 || bad "no pairing page"; sleep 4
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null; CODE=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9]{6}"' | grep -oE '[0-9]{6}' | head -1); echo "code: ${CODE:-none}"
+}
+allowed() { adb shell dumpsys package $ID | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
+allowed && bad "the permission was there before pairing"
+page; send 000000; sleep 6; allowed && bad "a wrong code was accepted"
+echo "wrong code refused"
+page; send "$CODE"
+for i in $(seq 1 40); do allowed && break; sleep 1; done
+adb wait-for-device; allowed || { adb logcat -d -s System.out:* System.err:* | tail -30; adb shell dumpsys notification --noredact | grep -A2 "android.title\|android.bigText" | tail -12; bad "pairing did not finish"; }
+echo "PAIRED after $i seconds"; sleep 12; adb wait-for-device
+adb shell am force-stop com.android.settings
 adb shell appops set $ID PROJECT_MEDIA allow
 APK=$(adb shell pm path $ID | sed 's/package://' | tr -d '\r')
 adb shell "CLASSPATH=$APK app_process /system/bin $ID.shell.CallTone 150" >/dev/null 2>&1 &

@@ -19,46 +19,84 @@ class PairService : Service() {
     private var finder: AdbMdns? = null
     @Volatile private var host: String? = null
     @Volatile private var port = -1
+    @Volatile private var busy = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
-        val code = intent?.let { RemoteInput.getResultsFromIntent(it) }?.getCharSequence("code")?.toString()?.filter { it.isDigit() }
-        if (code == null) {
-            state = "WAITING"
-            startForeground(ID, note("कोड वाला पेज खोलें", "Wireless debugging → Pair device with pairing code", false), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            finder?.stop()
-            finder = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { address, found ->
-                host = address?.hostAddress
-                port = found
-                val ready = found > 0
-                show(note(if (ready) "अब 6 अंकों का कोड डालें" else "कोड वाला पेज खोलें",
-                    if (ready) "नीचे \"कोड डालें\" दबाएँ" else "Wireless debugging → Pair device with pairing code", ready))
-            }.apply { start() }
-        } else {
-            startForeground(ID, note("जोड़ रहे हैं…", "कुछ सेकंड रुकें", false), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            thread { pair(code) }
+        val typed = intent?.let { RemoteInput.getResultsFromIntent(it) }?.getCharSequence("code")?.toString() ?: intent?.getStringExtra("code")
+        startForeground(ID, note("जोड़ रहे हैं…", "कुछ सेकंड रुकें", false), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (busy) return START_NOT_STICKY
+        busy = true
+        val keep = intent?.getBooleanExtra("keep", false) == true
+        thread {
+            try { work(typed, keep) } finally { busy = false }
         }
         return START_NOT_STICKY
     }
 
-    private fun pair(code: String) {
+    private fun work(typed: String?, keep: Boolean) {
+        val link = AdbLink.get(this)
+        val store = getSharedPreferences("pairing", Context.MODE_PRIVATE)
+        var step = "पेयरिंग"
         try {
-            val link = AdbLink.get(this)
-            check(port > 0) { "कोड वाला पेज बंद हो गया था" }
-            link.pair(host ?: "127.0.0.1", port, code)
-            finder?.stop()
-            link.finishPairing()
-            link.leave()
-            Switches.turnOff(this)
-            state = "DONE"
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            getSystemService(NotificationManager::class.java).notify(ID + 1, note("हो गया!", "Meet Recorder खोलें। Developer options अब बंद हैं।", false))
-            stopSelf()
+            if (typed != null) {
+                // Usually only the code. "41234 123456" gives the port as well, if the phone does not announce it.
+                val numbers = Regex("\\d+").findAll(typed).map { it.value }.toList()
+                val code = numbers.lastOrNull { it.length == 6 } ?: numbers.joinToString("").takeIf { it.length == 6 }
+                    ?: throw IllegalArgumentException("कोड 6 अंकों का होता है")
+                val given = if (numbers.size > 1) numbers.first { it != code }.toInt() else port
+                check(given > 0) { "कोड वाला पेज खुला नहीं है" }
+                Now.notes += "pairing on port $given"
+                link.pair(host ?: "127.0.0.1", given, code)
+                store.edit().putBoolean("done", true).apply()
+                Now.notes += "paired"
+            }
+            // Pairing lasts, so after a later failure only the connection has to be tried again.
+            if (typed != null || store.getBoolean("done", false)) {
+                step = "जुड़ाव"
+                show(note("जोड़ रहे हैं…", "Wireless debugging ऑन रहने दें", false))
+                link.finishPairing()
+                done(link, keep)
+                return
+            }
+            wait(null)
         } catch (error: Throwable) {
-            state = "FAILED: ${error.message ?: error.javaClass.simpleName}"
-            show(note("नहीं जुड़ा, फिर कोशिश करें", "नया कोड खोलकर डालें। (${error.message ?: error.javaClass.simpleName})", true))
+            val what = error.message ?: error.javaClass.simpleName
+            Now.notes += "$step: $error"
+            state = "FAILED: $step: $what"
+            link.leave()
+            wait("$step नहीं हुआ: $what")
         }
+    }
+
+    private fun done(link: AdbLink, keep: Boolean) {
+        finder?.stop()
+        link.leave()
+        if (!keep) Switches.turnOff(this)
+        state = "DONE"
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java)
+            .notify(ID + 1, note("हो गया!", "Meet Recorder खोलें। Developer options अब बंद हैं।", false, false))
+        stopSelf()
+    }
+
+    /** Looks for the page with the code afresh each time, because every page has a new port. */
+    private fun wait(problem: String?) {
+        if (problem == null) state = "WAITING"
+        finder?.stop()
+        host = null
+        port = -1
+        val before = problem?.let { "$it\n\n" }.orEmpty()
+        show(note(if (problem == null) "कोड वाला पेज खोलें" else "नहीं जुड़ा, नया कोड खोलें",
+            before + "Wireless debugging → Pair device with pairing code", false))
+        finder = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { address, found ->
+            if (busy && found <= 0) return@AdbMdns
+            host = address?.hostAddress
+            port = found
+            show(if (found > 0) note("अब 6 अंकों का कोड डालें", before + "नीचे \"कोड डालें\" दबाएँ। कोड वाला पेज खुला रहने दें।", true)
+                else note("कोड वाला पेज खोलें", before + "Wireless debugging → Pair device with pairing code", false))
+        }.apply { start() }
     }
 
     override fun onDestroy() {
@@ -68,12 +106,12 @@ class PairService : Service() {
 
     private fun show(note: Notification) = getSystemService(NotificationManager::class.java).notify(ID, note)
 
-    private fun note(title: String, text: String, asks: Boolean): Notification {
+    private fun note(title: String, text: String, asks: Boolean, stays: Boolean = true): Notification {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("pair", "सेटअप", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, "pair").setSmallIcon(R.drawable.small).setContentTitle(title).setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(!asks)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOngoing(stays).setAutoCancel(!stays).setOnlyAlertOnce(!asks)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (asks) {
             // The system writes the typed code into this intent, so it has to be changeable.
