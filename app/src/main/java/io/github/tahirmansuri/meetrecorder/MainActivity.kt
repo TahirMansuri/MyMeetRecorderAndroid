@@ -1,43 +1,43 @@
 package io.github.tahirmansuri.meetrecorder
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.media.MediaPlayer
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
-import android.view.View
+import android.provider.MediaStore
+import android.provider.Settings
+import android.text.format.Formatter
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import io.github.tahirmansuri.meetrecorder.shell.ShellService
-import org.json.JSONObject
-import rikka.shizuku.Shizuku
-import java.io.File
 
-/** One page: get Shizuku ready, run the test during a call, and see what was heard. */
+/** One page: the setup the first time, then the record button and the recordings. */
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var page: LinearLayout
-    private var player: MediaPlayer? = null
-    private var startedAt = 0L
-    private var problem: String? = null
-    private val folder by lazy { File(getExternalFilesDir(null), "test").apply { mkdirs() } }
-    private val report get() = File(folder, "report.json")
-
-    private val binderChange = Shizuku.OnBinderReceivedListener { handler.post { show() } }
-    private val binderGone = Shizuku.OnBinderDeadListener { handler.post { show() } }
-    private val permission = Shizuku.OnRequestPermissionResultListener { _, _ -> handler.post { show() } }
+    private var shown = ""
+    private var clock: TextView? = null
+    private var otherBar: ProgressBar? = null
+    private var voiceBar: ProgressBar? = null
+    private val store by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
+    private val red = Color.rgb(230, 80, 70)
+    private val green = Color.rgb(70, 170, 100)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -50,33 +50,53 @@ class MainActivity : Activity() {
             addView(page)
             fitsSystemWindows = true
         })
-        Shizuku.addBinderReceivedListenerSticky(binderChange)
-        Shizuku.addBinderDeadListener(binderGone)
-        Shizuku.addRequestPermissionResultListener(permission)
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        show()
+        // A recording that was cut off may have left Developer options on.
+        if (Now.phase == Now.Phase.IDLE) Switches.restore(this)
+        shown = ""
+        refresh()
     }
 
-    override fun onDestroy() {
-        Shizuku.removeBinderReceivedListener(binderChange)
-        Shizuku.removeBinderDeadListener(binderGone)
-        Shizuku.removeRequestPermissionResultListener(permission)
+    override fun onPause() {
         handler.removeCallbacksAndMessages(null)
-        player?.release()
-        super.onDestroy()
+        super.onPause()
     }
 
-    // MARK: the page
+    /** Builds the page anew only when something other than the clock has changed. */
+    private fun refresh() {
+        val key = "${Switches.allowed(this)} ${Now.phase} ${Now.message} ${PairService.state} ${Switches.areOn(this)}"
+        if (key != shown) {
+            shown = key
+            page.removeAllViews()
+            text("Meet Recorder", 26f)
+            when {
+                Now.phase != Now.Phase.IDLE -> running()
+                Switches.allowed(this) -> ready()
+                else -> setup()
+            }
+        }
+        if (Now.phase == Now.Phase.RECORDING) {
+            val seconds = (System.currentTimeMillis() - Now.startedAt) / 1000
+            clock?.text = String.format("%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+            otherBar?.progress = Now.other
+            voiceBar?.progress = Now.voice
+        }
+        handler.postDelayed({ refresh() }, 400)
+    }
+
+    // MARK: pieces
 
     private fun text(value: String, size: Float = 16f, color: Int? = null) = TextView(this).apply {
         text = value
         textSize = size
         color?.let { setTextColor(it) }
-        setPadding(0, 10, 0, 10)
-        setTextIsSelectable(true)
+        setPadding(0, 12, 0, 12)
         page.addView(this)
     }
 
@@ -88,131 +108,131 @@ class MainActivity : Activity() {
         page.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
-    private fun show() {
-        handler.removeCallbacksAndMessages(null)
-        page.removeAllViews()
-        text("Meet Recorder: आवाज़ का टेस्ट", 24f)
-        problem?.let { text(it, color = Color.rgb(230, 80, 70)) }
-
-        val installed = try { packageManager.getPackageInfo("moe.shizuku.privileged.api", 0); true } catch (_: Exception) { false }
-        val alive = Shizuku.pingBinder()
-        when {
-            !installed -> {
-                text("1. पहले Shizuku ऐप इंस्टॉल करें।")
-                button("Play Store खोलें") { open("https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api") }
-            }
-            !alive -> {
-                text("2. Shizuku चालू नहीं है। उसे खोलकर \"Start via Wireless debugging\" से चालू करें, फिर यहाँ लौटें।")
-                button("Shizuku खोलें") { packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(::startActivity) }
-            }
-            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> {
-                text("3. इस ऐप को Shizuku इस्तेमाल करने की इजाज़त दें।")
-                button("इजाज़त दें") { Shizuku.requestPermission(1) }
-            }
-            isRunning() -> {
-                val left = LENGTH - (System.currentTimeMillis() - startedAt) / 1000
-                text("टेस्ट चल रहा है…", 20f)
-                text("कॉल पर वापस जाएँ। दोनों लोग बीच-बीच में बोलते रहें।\n\nबचा समय: ${maxOf(0, left)} सेकंड")
-                handler.postDelayed({ show() }, 1000)
-            }
-            else -> {
-                text("तैयार है। किसी को बताकर WhatsApp या Google Meet पर कॉल करें, फिर यहाँ आकर बटन दबाएँ और कॉल पर लौट जाएँ। " +
-                    "$LENGTH सेकंड तक दोनों बोलते रहें।\n\nसामने वाले से पूछें कि आपकी आवाज़ पूरे समय आती रही या बीच में बंद हुई।")
-                button("टेस्ट शुरू करें") { start() }
-            }
+    private fun bar(name: String): ProgressBar {
+        text(name)
+        return ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            contentDescription = name
+            page.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        if (!isRunning() && report.exists()) results()
     }
 
-    private fun isRunning() = startedAt > 0 && !report.exists() && System.currentTimeMillis() - startedAt < (LENGTH + 25) * 1000L
-
-    private fun open(address: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) } catch (_: Exception) { }
+    private fun choice(name: String, key: String, start: Int, options: List<Pair<Int, String>>) {
+        text(name)
+        val group = RadioGroup(this)
+        for ((value, label) in options) group.addView(RadioButton(this).apply {
+            id = value + 100
+            text = label
+            textSize = 15f
+        })
+        group.check(store.getInt(key, start) + 100)
+        group.setOnCheckedChangeListener { _, id -> store.edit().putInt(key, id - 100).apply() }
+        page.addView(group)
     }
 
-    // MARK: the test
+    private fun open(intent: Intent) {
+        try { startActivity(intent) } catch (error: Exception) { Toast.makeText(this, error.toString(), Toast.LENGTH_LONG).show() }
+    }
 
-    private val service = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            val answer = try {
-                IShell.Stub.asInterface(binder).start(applicationInfo.sourceDir, folder.path)
-            } catch (error: Exception) { error.toString() }
-            if (answer.isNotEmpty()) fail(answer)
-            show()
+    // MARK: the three pages
+
+    private fun setup() {
+        text("एक बार का सेटअप", 20f)
+        text("कॉल की आवाज़ Android आम ऐप्स को नहीं देता। यह सेटअप वह रास्ता खोलता है। इसके बाद Developer options बंद हो जाएँगे, और " +
+            "ऐप उन्हें सिर्फ़ रिकॉर्डिंग के दौरान ऑन करेगा।")
+        text("1. फ़ोन को Wi-Fi से जोड़ें।")
+        text("2. Build number पर 7 बार टैप करें, ताकि Developer options खुल जाएँ। (About phone → Device identifiers)")
+        button("About phone खोलें") { open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
+        text("3. नीचे का बटन दबाएँ। खुलने वाले पेज में Wireless debugging ऑन करें, उसी के नाम पर टैप करें और \"Pair device with pairing code\" खोलें।\n\n" +
+            "4. वह पेज खुला रखें। ऊपर से नोटिफ़िकेशन खींचकर \"कोड डालें\" दबाएँ और 6 अंक लिखें।")
+        button("जोड़ना शुरू करें") {
+            PairService.start(this)
+            open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
         }
-
-        override fun onServiceDisconnected(name: ComponentName) {}
+        if (PairService.state.startsWith("FAILED")) text(PairService.state.removePrefix("FAILED: "), color = red)
     }
 
-    private fun fail(what: String) {
-        startedAt = 0
-        problem = "टेस्ट शुरू नहीं हुआ: $what"
-    }
-
-    private fun start() {
-        player?.release()
-        player = null
-        problem = null
-        folder.mkdirs()
-        folder.listFiles()?.forEach { it.delete() }
-        startedAt = System.currentTimeMillis()
-        val arguments = Shizuku.UserServiceArgs(ComponentName(this, ShellService::class.java))
-            .daemon(false).processNameSuffix("sound").version(1)
-        try { Shizuku.bindUserService(arguments, service) } catch (error: Exception) { fail(error.toString()) }
-        show()
-    }
-
-    // MARK: the results
-
-    private fun results() {
-        val data = try { JSONObject(report.readText()) } catch (_: Exception) { return }
-        text("नतीजा", 22f)
-        val others = data.optJSONArray("others")
-        val ways = listOf("सामने वाले की आवाज़, तरीका 1", "सामने वाले की आवाज़, तरीका 2", "सामने वाले की आवाज़, जब माइक भी चालू था")
-        for (index in 0 until (others?.length() ?: 0)) line(ways[index], others!!.getJSONObject(index))
-        val list = data.optJSONArray("microphones")
-        val names = mapOf("mic" to "आपकी आवाज़, तरीका 1", "recognition" to "आपकी आवाज़, तरीका 2", "communication" to "आपकी आवाज़, तरीका 3")
-        for (index in 0 until (list?.length() ?: 0)) {
-            val item = list!!.getJSONObject(index)
-            line(names[item.optString("name")] ?: item.optString("name"), item)
+    private fun ready() {
+        Now.message?.let { text(it, color = if (it.contains("दोनों की")) green else red) }
+        Now.saved?.let { uri -> button("▶ रिकॉर्डिंग देखें") { play(uri) } }
+        button("● रिकॉर्डिंग शुरू करें") { ask() }.apply { textSize = 20f }
+        text("मीटिंग में सबको बता दें कि आप रिकॉर्ड कर रहे हैं।", 14f)
+        choice("वीडियो", "size", 0, listOf(0 to "छोटी फ़ाइल (720p)", 1 to "साफ़ (1080p)"))
+        choice("आपकी आवाज़", "microphone", 0, listOf(0 to "तरीका 1", 1 to "तरीका 2 (सामने वाले को आप सुनाई न दें, तो यह)",
+            2 to "तरीका 3", 3 to "रिकॉर्ड न करें"))
+        if (Switches.areOn(this)) {
+            text("Developer options अभी ऑन हैं। बैंकिंग ऐप्स इस वजह से रुक सकते हैं।", 14f, red)
+            button("Developer options बंद करें") {
+                Switches.turnOff(this)
+                refreshSoon()
+            }
+        } else {
+            text("Developer options बंद हैं। ✓", 14f, green)
         }
-        data.optString("problem").takeIf { it.isNotEmpty() }?.let { text("दिक्कत: $it", color = Color.rgb(230, 80, 70)) }
-        button("रिपोर्ट कॉपी करें") {
-            // Holds the phone's model, the numbers above and errors. No sound and nothing personal.
-            val log = File(folder, "log.txt").takeIf { it.exists() }?.readText()?.takeLast(3000).orEmpty()
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", data.toString(1) + "\n" + log))
+        recordings()
+        if (Now.notes.isNotEmpty()) button("रिपोर्ट कॉपी करें") {
+            // The phone's model, how loud each side was, and errors. No sound and nothing personal.
+            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.2\n" +
+                "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
             Toast.makeText(this, "कॉपी हो गई", Toast.LENGTH_SHORT).show()
         }
-        button("रिकॉर्डिंग मिटाएँ") {
-            player?.release()
-            player = null
-            folder.listFiles()?.forEach { it.delete() }
-            show()
-        }
     }
 
-    private fun line(name: String, item: JSONObject) {
-        val wrong = item.optString("problem")
-        val loud = item.optInt("loudest", 0)
-        val heard = wrong.isEmpty() && loud >= 2
-        text((if (heard) "✅ " else "❌ ") + name + "\n" + (if (wrong.isNotEmpty()) wrong else "सबसे तेज़: $loud%"),
-            color = if (heard) Color.rgb(70, 170, 100) else Color.rgb(230, 80, 70))
-        val file = File(folder, item.optString("file"))
-        if (item.has("file") && file.exists()) button("▶ सुनें") { play(file) }
-    }
-
-    private fun play(file: File) {
-        player?.release()
-        try {
-            player = MediaPlayer().apply {
-                setDataSource(file.path)
-                prepare()
-                start()
+    private fun running() {
+        when (Now.phase) {
+            Now.Phase.CONNECTING -> text("जुड़ रहे हैं… (30 सेकंड तक)\n\n\"Allow USB debugging?\" पूछे, तो \"Always allow\" पर टिक करके Allow दबाएँ।", 18f)
+            Now.Phase.SAVING -> text("सेव हो रहा है…", 18f)
+            else -> {
+                text("● रिकॉर्डिंग चल रही है", 18f, red)
+                clock = text("00:00:00", 40f)
+                otherBar = bar("सामने वाला")
+                voiceBar = if (store.getInt("microphone", 0) != 3) bar("आप") else null
+                text("अब मीटिंग पर जाएँ। रोकने के लिए यहाँ या नोटिफ़िकेशन में बटन दबाएँ।")
             }
-        } catch (error: Exception) {
-            Toast.makeText(this, error.toString(), Toast.LENGTH_LONG).show()
+        }
+        if (Now.phase != Now.Phase.SAVING) button("■ रोकें और सेव करें") { RecordService.stop(this) }.apply { textSize = 20f }
+    }
+
+    private fun refreshSoon() {
+        shown = ""
+        handler.removeCallbacksAndMessages(null)
+        refresh()
+    }
+
+    // MARK: recording
+
+    private fun ask() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        // The whole screen, so that the meeting stays in the picture when one switches apps.
+        val intent = if (Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            else manager.createScreenCaptureIntent()
+        @Suppress("DEPRECATION") startActivityForResult(intent, 2)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == 2 && result == RESULT_OK && data != null) {
+            val microphone = store.getInt("microphone", 0)
+            RecordService.start(this, result, data, store.getInt("size", 0) == 0, if (microphone == 3) -1 else microphone)
         }
     }
 
-    private companion object { const val LENGTH = 48 }
+    private fun play(uri: Uri) = open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+
+    private fun recordings() {
+        val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE)
+        val list = mutableListOf<Triple<Uri, String, Long>>()
+        try {
+            contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?",
+                arrayOf("Movies/MeetRecorder%"), "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use {
+                while (it.moveToNext() && list.size < 8) {
+                    list += Triple(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0)), it.getString(1), it.getLong(2))
+                }
+            }
+        } catch (_: Exception) { }
+        if (list.isEmpty()) return
+        text("रिकॉर्डिंग (Movies/MeetRecorder में)", 18f)
+        for ((uri, name, size) in list) button("${name.removeSuffix(".mp4")}  •  ${Formatter.formatShortFileSize(this, size)}") { play(uri) }
+    }
 }

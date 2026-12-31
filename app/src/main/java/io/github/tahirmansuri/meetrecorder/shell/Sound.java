@@ -8,9 +8,6 @@ import android.media.AudioManager;
 import android.media.AudioRecord;
 
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 /** Opens the two sources: what the phone plays, and the microphone. */
 @SuppressLint({"PrivateApi", "MissingPermission", "BlockedPrivateApi", "SoonBlockedPrivateApi"})
@@ -72,56 +69,5 @@ final class Sound {
     static String cause(Throwable error) {
         while (error.getCause() != null) error = error.getCause();
         return error.getClass().getSimpleName() + ": " + error.getMessage();
-    }
-
-    /** A sound file that also reports how loud each second was. */
-    static final class Wave implements AutoCloseable {
-        private final RandomAccessFile file;
-        private final int rate;
-        private boolean closed;
-        private long bytes;
-        private int count;
-        private int peak;
-        final StringBuilder peaks = new StringBuilder();
-        int loudest;
-
-        Wave(String path, int rate) throws IOException {
-            this.rate = rate;
-            file = new RandomAccessFile(path, "rw");
-            file.setLength(0);
-            file.write(new byte[44]);
-        }
-
-        void write(short[] samples, int length) throws IOException {
-            ByteBuffer buffer = ByteBuffer.allocate(length * 2).order(ByteOrder.LITTLE_ENDIAN);
-            for (int i = 0; i < length; i++) {
-                buffer.putShort(samples[i]);
-                peak = Math.max(peak, Math.abs((int) samples[i]));
-                if (++count == rate) endSecond();
-            }
-            file.write(buffer.array());
-            bytes += length * 2L;
-        }
-
-        private void endSecond() {
-            loudest = Math.max(loudest, peak);
-            peaks.append(peaks.length() > 0 ? " " : "").append(peak * 100 / 32768);
-            peak = 0;
-            count = 0;
-        }
-
-        @Override
-        public void close() throws IOException {
-            if (closed) return;
-            closed = true;
-            if (count > rate / 2) endSecond();
-            ByteBuffer head = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
-            head.put("RIFF".getBytes()).putInt((int) (36 + bytes)).put("WAVEfmt ".getBytes()).putInt(16)
-                    .putShort((short) 1).putShort((short) 1).putInt(rate).putInt(rate * 2)
-                    .putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt((int) bytes);
-            file.seek(0);
-            file.write(head.array());
-            file.close();
-        }
     }
 }

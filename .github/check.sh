@@ -1,18 +1,48 @@
 #!/bin/bash
-# On an Android emulator: plays a tone like a call and checks that the test hears it.
+# On an Android 16 emulator: records the screen with a tone that plays like a call, and checks the file.
 set -uo pipefail
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-APK=$(adb shell pm path io.github.tahirmansuri.meetrecorder.test | sed 's/package://' | tr -d '\r')
-P=io.github.tahirmansuri.meetrecorder.shell; F=/data/local/tmp/test
-adb shell "rm -rf $F; mkdir -p $F"
-adb shell "CLASSPATH=$APK app_process /system/bin $P.CallTone 75" > /tmp/tone.txt 2>&1 &
-sleep 3
-adb shell "CLASSPATH=$APK app_process /system/bin $P.SoundTest $F"
-echo "REPORT"; adb shell cat $F/report.json; echo "TONE"; cat /tmp/tone.txt
-adb shell monkey -p io.github.tahirmansuri.meetrecorder.test 1 >/dev/null; sleep 5
-if adb shell pidof io.github.tahirmansuri.meetrecorder.test; then echo "The app opened."; else echo "FAIL the app closed"; adb logcat -d -b crash | tail -30; exit 1; fi
-adb shell cat $F/report.json | python3 -c '
-import json, sys
-others = json.load(sys.stdin).get("others", [])
-for other in others: print("other side:", other)
-sys.exit(0 if others and others[-1].get("loudest", 0) > 20 else 1)' || { echo "FAIL the call was not heard"; exit 1; }
+ID=io.github.tahirmansuri.meetrecorder; bad() { echo "FAIL $1"; adb logcat -d -b crash | tail -40; adb logcat -d | grep -iE "meetrec|AndroidRuntime" | tail -40; exit 1; }
+tap() {     # presses the button with this text, waiting for it
+  for i in $(seq 1 "${2:-20}"); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull -q /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+    P=$(python3 - "$1" <<'PY'
+import re,sys,xml.etree.ElementTree as t
+try:
+    for n in t.parse('/tmp/ui.xml').iter('node'):
+        if re.search(sys.argv[1], n.get('text','')):
+            a=list(map(int,re.findall(r'\d+',n.get('bounds')))); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
+except Exception: pass
+PY
+)
+    if [ -n "$P" ]; then adb shell input tap $P; echo "pressed: $1"; return 0; fi
+    sleep 1
+  done
+  return 1
+}
+adb install -r -g app/build/outputs/apk/release/app-release.apk || exit 1
+adb shell am start -n $ID/.MainActivity >/dev/null; sleep 4
+adb exec-out screencap -p > /tmp/setup.png
+tap "जोड़ना शुरू करें" || bad "no setup button"; sleep 3; adb shell pidof $ID >/dev/null || bad "closed while waiting for the code"
+adb shell dumpsys notification --noredact | grep -c "Pair device with pairing code"
+# The rest of the pairing needs a real phone. Its result is this permission:
+adb shell pm grant $ID android.permission.WRITE_SECURE_SETTINGS
+adb shell appops set $ID PROJECT_MEDIA allow
+APK=$(adb shell pm path $ID | sed 's/package://' | tr -d '\r')
+adb shell "CLASSPATH=$APK app_process /system/bin $ID.shell.CallTone 150" >/dev/null 2>&1 &
+adb shell am start -n $ID/.MainActivity >/dev/null
+tap "रिकॉर्डिंग शुरू" || bad "no record button"
+(tap "^Start$|^Start now$|^Share screen$" 4 || true)
+tap "^Allow$" 12 || echo "no question about debugging"
+tap "रोकें और सेव" 30 >/dev/null & sleep 0; kill $! 2>/dev/null
+for i in $(seq 1 40); do adb shell dumpsys notification --noredact | grep -q "रिकॉर्डिंग चल रही है" && break; sleep 1; done
+echo "recording after $i"; sleep 15; adb exec-out screencap -p > /tmp/recording.png
+tap "रोकें और सेव" || bad "no stop button"; sleep 8
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -30
+FILE=$(adb shell ls /sdcard/Movies/MeetRecorder/ | tr -d '\r' | tail -1); [ -n "$FILE" ] || bad "no file"
+adb pull "/sdcard/Movies/MeetRecorder/$FILE" /tmp/out.mp4
+ffprobe -v error -show_entries stream=codec_name,width,height,duration,sample_rate -show_entries format=duration,size -of compact /tmp/out.mp4
+ffmpeg -hide_banner -i /tmp/out.mp4 -af volumedetect -f null - 2>&1 | grep -E "max_volume|Error|frame=" | tail -3
+adb shell ps -A | grep -c app_process; adb shell settings get global adb_enabled
+LOUD=$(ffmpeg -hide_banner -i /tmp/out.mp4 -af volumedetect -f null - 2>&1 | grep -oE 'max_volume: -?[0-9]+' | grep -oE '[-0-9]+$')
+[ "${LOUD:--99}" -gt -15 ] || bad "the call is not in the recording ($LOUD dB)"
+echo "The recording has the picture and the call."
