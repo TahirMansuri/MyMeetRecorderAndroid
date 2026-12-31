@@ -49,7 +49,7 @@ class PairService : Service() {
             link.pair(host ?: "127.0.0.1", port, code)
             finder?.stop()
             link.finishPairing()
-            link.close()
+            link.leave()
             Switches.turnOff(this)
             state = "DONE"
             stopForeground(STOP_FOREGROUND_REMOVE)

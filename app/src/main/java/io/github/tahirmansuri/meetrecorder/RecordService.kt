@@ -356,7 +356,7 @@ class RecordService : Service() {
             try { projection?.stop() } catch (_: Exception) { }
             try { video?.release(); sound?.release() } catch (_: Exception) { }
             try { stream?.close() } catch (_: Exception) { }
-            AdbLink.get(this).close()
+            AdbLink.get(this).leave()
             Switches.restore(this)
             try { wake?.release() } catch (_: Exception) { }
             Now.message = message ?: "रिकॉर्डिंग रद्द हुई।"

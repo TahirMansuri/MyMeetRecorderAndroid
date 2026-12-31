@@ -83,7 +83,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
     /** Until the next restart, the phone then accepts connections from itself without Wi-Fi. */
     private fun listenOnPort() {
         try { openStream("tcpip:$PORT").use { readAll(it) } } catch (_: IOException) { }
-        close()
+        leave()
         reach(10) || throw IOException("फ़ोन ने पोर्ट नहीं खोला")
     }
 
@@ -119,7 +119,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
         return manager.allNetworks.any { manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
     }
 
-    fun close() { try { disconnect() } catch (_: Exception) { } }
+    fun leave() { try { disconnect() } catch (_: Exception) { } }
 
     companion object {
         private const val PORT = 5555
