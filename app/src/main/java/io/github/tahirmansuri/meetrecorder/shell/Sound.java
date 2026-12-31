@@ -19,8 +19,11 @@ final class Sound {
 
     private Sound() {}
 
-    /** A copy of everything played with one of the usages. The phone keeps playing it. */
-    static AudioRecord playback(Context context, int... usages) throws Exception {
+    /**
+     * A copy of everything played with one of the usages. The phone keeps playing it.
+     * With `privileged`, apps cannot opt out, but Android then allows only 16 kHz and one channel.
+     */
+    static AudioRecord playback(Context context, boolean privileged, int rate, int... usages) throws Exception {
         Class<?> ruleType = Class.forName("android.media.audiopolicy.AudioMixingRule");
         Class<?> ruleBuilder = Class.forName("android.media.audiopolicy.AudioMixingRule$Builder");
         Object rule = ruleBuilder.getConstructor().newInstance();
@@ -30,19 +33,15 @@ final class Sound {
             AudioAttributes attributes = new AudioAttributes.Builder().setUsage(usage).build();
             ruleBuilder.getMethod("addRule", AudioAttributes.class, int.class).invoke(rule, attributes, byUsage);
         }
-        try {
-            ruleBuilder.getMethod("allowPrivilegedPlaybackCapture", boolean.class).invoke(rule, true);
-        } catch (Throwable error) {
-            System.out.println("privileged capture: " + cause(error));
-        }
+        if (privileged) ruleBuilder.getMethod("allowPrivilegedPlaybackCapture", boolean.class).invoke(rule, true);
         Object rules = ruleBuilder.getMethod("build").invoke(rule);
 
         Class<?> mixType = Class.forName("android.media.audiopolicy.AudioMix");
         Class<?> mixBuilder = Class.forName("android.media.audiopolicy.AudioMix$Builder");
         Object builder = mixBuilder.getConstructor(ruleType).newInstance(rules);
         mixBuilder.getMethod("setFormat", AudioFormat.class).invoke(builder, new AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
-                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build());
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build());
         mixBuilder.getMethod("setRouteFlags", int.class).invoke(builder, mixType.getField("ROUTE_FLAG_LOOP_BACK_RENDER").getInt(null));
         Object mix = mixBuilder.getMethod("build").invoke(builder);
 
@@ -78,15 +77,16 @@ final class Sound {
     /** A sound file that also reports how loud each second was. */
     static final class Wave implements AutoCloseable {
         private final RandomAccessFile file;
-        private final int channels;
+        private final int rate;
+        private boolean closed;
         private long bytes;
         private int count;
         private int peak;
         final StringBuilder peaks = new StringBuilder();
         int loudest;
 
-        Wave(String path, int channels) throws IOException {
-            this.channels = channels;
+        Wave(String path, int rate) throws IOException {
+            this.rate = rate;
             file = new RandomAccessFile(path, "rw");
             file.setLength(0);
             file.write(new byte[44]);
@@ -97,7 +97,7 @@ final class Sound {
             for (int i = 0; i < length; i++) {
                 buffer.putShort(samples[i]);
                 peak = Math.max(peak, Math.abs((int) samples[i]));
-                if (++count == RATE * channels) endSecond();
+                if (++count == rate) endSecond();
             }
             file.write(buffer.array());
             bytes += length * 2L;
@@ -112,11 +112,13 @@ final class Sound {
 
         @Override
         public void close() throws IOException {
-            if (count > 0) endSecond();
+            if (closed) return;
+            closed = true;
+            if (count > rate / 2) endSecond();
             ByteBuffer head = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
             head.put("RIFF".getBytes()).putInt((int) (36 + bytes)).put("WAVEfmt ".getBytes()).putInt(16)
-                    .putShort((short) 1).putShort((short) channels).putInt(RATE).putInt(RATE * channels * 2)
-                    .putShort((short) (channels * 2)).putShort((short) 16).put("data".getBytes()).putInt((int) bytes);
+                    .putShort((short) 1).putShort((short) 1).putInt(rate).putInt(rate * 2)
+                    .putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt((int) bytes);
             file.seek(0);
             file.write(head.array());
             file.close();

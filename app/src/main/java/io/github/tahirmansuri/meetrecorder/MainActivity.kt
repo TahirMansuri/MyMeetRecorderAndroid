@@ -167,8 +167,9 @@ class MainActivity : Activity() {
     private fun results() {
         val data = try { JSONObject(report.readText()) } catch (_: Exception) { return }
         text("नतीजा", 22f)
-        val other = data.optJSONObject("other") ?: JSONObject()
-        line("सामने वाले की आवाज़", other)
+        val others = data.optJSONArray("others")
+        val ways = listOf("सामने वाले की आवाज़, तरीका 1", "सामने वाले की आवाज़, तरीका 2", "सामने वाले की आवाज़, जब माइक भी चालू था")
+        for (index in 0 until (others?.length() ?: 0)) line(ways[index], others!!.getJSONObject(index))
         val list = data.optJSONArray("microphones")
         val names = mapOf("mic" to "आपकी आवाज़, तरीका 1", "recognition" to "आपकी आवाज़, तरीका 2", "communication" to "आपकी आवाज़, तरीका 3")
         for (index in 0 until (list?.length() ?: 0)) {
@@ -213,5 +214,5 @@ class MainActivity : Activity() {
         }
     }
 
-    private companion object { const val LENGTH = 40 }
+    private companion object { const val LENGTH = 48 }
 }

@@ -20,7 +20,7 @@ import java.io.FileWriter;
  * Writes sound files and report.json into the folder it is given.
  */
 public final class SoundTest {
-    private static final int QUIET = 10;        // seconds with only the other side
+    private static final int QUIET = 8;         // seconds for each way to hear the other side
     private static final int EACH = 10;         // seconds for each microphone
 
     private static volatile boolean running = true;
@@ -62,11 +62,24 @@ public final class SoundTest {
             report.put("mode", Sound.cause(error));
         }
 
-        JSONObject other = new JSONObject();
-        report.put("other", other);
-        Thread thread = new Thread(() -> listen(context, folder, other));
+        // Two ways to hear the other side, one after the other. The better one goes on during the microphones.
+        JSONArray others = new JSONArray();
+        report.put("others", others);
+        int best = -1, loudest = 0;
+        for (int way = 0; way < 2; way++) {
+            JSONObject result = new JSONObject().put("name", "way" + (way + 1));
+            others.put(result);
+            listen(context, folder, way, "other" + (way + 1) + ".wav", QUIET, result);
+            if (result.optInt("loudest") > loudest) {
+                loudest = result.optInt("loudest");
+                best = way;
+            }
+        }
+        int chosen = best;
+        JSONObject during = new JSONObject().put("name", "during");
+        others.put(during);
+        Thread thread = new Thread(() -> listen(context, folder, Math.max(chosen, 0), "other3.wav", Integer.MAX_VALUE, during));
         thread.start();
-        Thread.sleep(QUIET * 1000L);
 
         JSONArray microphones = new JSONArray();
         report.put("microphones", microphones);
@@ -77,7 +90,7 @@ public final class SoundTest {
             JSONObject result = new JSONObject().put("name", names[i]);
             microphones.put(result);
             try {
-                record(Sound.microphone(context, sources[i]), folder, names[i] + ".wav", 1, EACH, result);
+                record(Sound.microphone(context, sources[i]), folder, names[i] + ".wav", Sound.RATE, EACH, result);
             } catch (Throwable error) {
                 result.put("problem", Sound.cause(error));
             }
@@ -89,26 +102,22 @@ public final class SoundTest {
         }
     }
 
-    private static void listen(Context context, String folder, JSONObject result) {
-        int[][] choices = {{AudioAttributes.USAGE_VOICE_COMMUNICATION, AudioAttributes.USAGE_MEDIA},
-                {AudioAttributes.USAGE_VOICE_COMMUNICATION}};
-        for (int[] usages : choices) {
-            try {
-                record(Sound.playback(context, usages), folder, "other.wav", 2, Integer.MAX_VALUE, result);
-                result.put("usages", usages.length).remove("problem");
-                return;
-            } catch (Throwable error) {
-                error.printStackTrace(System.out);
-                try { result.put("problem", Sound.cause(error)); } catch (Exception ignored) { }
-            }
+    private static void listen(Context context, String folder, int way, String name, int seconds, JSONObject result) {
+        try {
+            int rate = way == 0 ? Sound.RATE : 16000;
+            record(Sound.playback(context, way == 1, rate, AudioAttributes.USAGE_VOICE_COMMUNICATION, AudioAttributes.USAGE_MEDIA),
+                    folder, name, rate, seconds, result);
+        } catch (Throwable error) {
+            error.printStackTrace(System.out);
+            try { result.put("problem", Sound.cause(error)); } catch (Exception ignored) { }
         }
     }
 
-    private static void record(AudioRecord record, String folder, String name, int channels, int seconds, JSONObject result)
+    private static void record(AudioRecord record, String folder, String name, int rate, int seconds, JSONObject result)
             throws Exception {
-        try (Sound.Wave wave = new Sound.Wave(new File(folder, name).getPath(), channels)) {
+        try (Sound.Wave wave = new Sound.Wave(new File(folder, name).getPath(), rate)) {
             record.startRecording();
-            short[] samples = new short[Sound.RATE / 50 * channels];
+            short[] samples = new short[rate / 50];
             long end = System.nanoTime() + seconds * 1_000_000_000L;
             boolean silenced = false;
             while (running && System.nanoTime() < end) {
