@@ -167,7 +167,7 @@ private fun Banner(icon: ImageVector, tint: Color, text: String, content: @Compo
 @Composable
 private fun Header(title: String, back: (() -> Unit)? = null, end: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "वापस") }
+        if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         Text(title, Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         end()
     }
@@ -186,12 +186,12 @@ private fun Home(activity: MainActivity, view: View, openSettings: () -> Unit) {
     val choices = activity.choices
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Header("Meet Recorder") { IconButton(openSettings) { Icon(Icons.Filled.Settings, "सेटिंग्स") } } }
+        item { Header("Meet Recorder") { IconButton(openSettings) { Icon(Icons.Filled.Settings, "Settings") } } }
         view.message?.let { message ->
             item {
-                val good = message.contains("दोनों की")
+                val good = message.contains("both voices")
                 Banner(if (good) Icons.Filled.CheckCircle else Icons.Filled.Warning, if (good) Teal else Red, message) {
-                    if (Now.saved != null) TextButton({ Now.saved?.let(activity::play) }) { Text("देखें") }
+                    if (Now.saved != null) TextButton({ Now.saved?.let(activity::play) }) { Text("Play") }
                 }
             }
         }
@@ -205,9 +205,9 @@ private fun Home(activity: MainActivity, view: View, openSettings: () -> Unit) {
                                 Box(Modifier.size(34.dp).background(Color.White, CircleShape))
                             }
                         }
-                        Text("रिकॉर्डिंग शुरू करें", Modifier.padding(top = 14.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Start recording", Modifier.padding(top = 14.dp), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Small("मीटिंग में सबको बता दें कि आप रिकॉर्ड कर रहे हैं", Modifier.padding(top = 4.dp))
+                    Small("Let everyone in the meeting know you are recording", Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -217,23 +217,23 @@ private fun Home(activity: MainActivity, view: View, openSettings: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.mic), null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.padding(horizontal = 14.dp).weight(1f)) {
-                        Title("मेरी आवाज़ भी रिकॉर्ड करें")
-                        Small(if (choices.voice == 1) "आपकी और सामने वाले की, दोनों आवाज़ें आएँगी" else "सिर्फ़ सामने वाले की आवाज़ आएगी")
+                        Title("Record my voice too")
+                        Small(if (choices.voice == 1) "Records you and the other person" else "Records only the other person")
                     }
                     Switch(choices.voice == 1, null)
                 }
                 Spacer(Modifier.height(18.dp))
-                Title("वीडियो क्वालिटी")
+                Title("Video quality")
                 Quality(choices, Modifier.padding(top = 10.dp))
             }
         }
         if (view.optionsOn) item {
-            Banner(Icons.Filled.Warning, Amber, "Developer options ऑन हैं। इस वजह से बैंकिंग ऐप्स रुक सकते हैं।") {
-                TextButton({ Switches.turnOff(activity) }) { Text("अभी बंद करें") }
+            Banner(Icons.Filled.Warning, Amber, "Developer options are on. Some banking apps may refuse to open.") {
+                TextButton({ Switches.turnOff(activity) }) { Text("Turn off now") }
             }
         }
-        item { Text("रिकॉर्डिंग", Modifier.padding(top = 10.dp), fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-        if (activity.recordings.isEmpty()) item { Card { Small("अभी कोई रिकॉर्डिंग नहीं है। वे यहाँ और गैलरी के MeetRecorder फ़ोल्डर में दिखेंगी।") } }
+        item { Text("Recordings", Modifier.padding(top = 10.dp), fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+        if (activity.recordings.isEmpty()) item { Card { Small("No recordings yet. They will appear here and in the MeetRecorder folder of your gallery.") } }
         items(activity.recordings, key = { it.uri.toString() }) { RecordingRow(activity, it) }
         item { Spacer(Modifier.height(12.dp)) }
     }
@@ -244,12 +244,12 @@ private fun Home(activity: MainActivity, view: View, openSettings: () -> Unit) {
 private fun Quality(choices: Choices, modifier: Modifier = Modifier) {
     Column(modifier) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("छोटी फ़ाइल", "साफ़ वीडियो").forEachIndexed { index, name ->
+            listOf("Small file", "Clear video").forEachIndexed { index, name ->
                 SegmentedButton(choices.clear == index, { choices.clear = index }, SegmentedButtonDefaults.itemShape(index, 2)) { Text(name) }
             }
         }
         // 450 or 900 kbit/s of picture and 64 of sound, for one hour.
-        Small(if (choices.clear == 0) "720p • 1 घंटे में करीब 230 MB तक" else "1080p • 1 घंटे में करीब 430 MB तक", Modifier.padding(top = 8.dp))
+        Small(if (choices.clear == 0) "720p • up to about 230 MB per hour" else "1080p • up to about 430 MB per hour", Modifier.padding(top = 8.dp))
     }
 }
 
@@ -278,25 +278,25 @@ private fun RecordingRow(activity: MainActivity, item: Recording) {
                 Small("${time(item.millis / 1000)} • ${Formatter.formatShortFileSize(context, item.bytes)} • $day", Modifier.padding(top = 2.dp))
             }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "और विकल्प") }
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More options") }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("देखें") }, { menu = false; activity.play(item.uri) })
-                    DropdownMenuItem({ Text("शेयर करें") }, { menu = false; activity.share(item.uri) })
-                    DropdownMenuItem({ Text("नाम बदलें") }, { menu = false; renaming = true })
-                    DropdownMenuItem({ Text("मिटाएँ", color = Red) }, { menu = false; deleting = true })
+                    DropdownMenuItem({ Text("Play") }, { menu = false; activity.play(item.uri) })
+                    DropdownMenuItem({ Text("Share") }, { menu = false; activity.share(item.uri) })
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
+                    DropdownMenuItem({ Text("Delete", color = Red) }, { menu = false; deleting = true })
                 }
             }
         }
     }
     if (renaming) {
         var name by remember { mutableStateOf(item.name) }
-        AlertDialog({ renaming = false }, { TextButton({ renaming = false; activity.rename(item.uri, name) }) { Text("सेव करें") } },
-            dismissButton = { TextButton({ renaming = false }) { Text("रहने दें") } }, title = { Text("नाम बदलें") },
+        AlertDialog({ renaming = false }, { TextButton({ renaming = false; activity.rename(item.uri, name) }) { Text("Save") } },
+            dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } }, title = { Text("Rename") },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) })
     }
-    if (deleting) AlertDialog({ deleting = false }, { TextButton({ deleting = false; activity.delete(item.uri) }) { Text("मिटाएँ", color = Red) } },
-        dismissButton = { TextButton({ deleting = false }) { Text("रहने दें") } }, title = { Text("रिकॉर्डिंग मिटाएँ?") },
-        text = { Text("\"${item.name}\" हमेशा के लिए मिट जाएगी।") })
+    if (deleting) AlertDialog({ deleting = false }, { TextButton({ deleting = false; activity.delete(item.uri) }) { Text("Delete", color = Red) } },
+        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } }, title = { Text("Delete recording?") },
+        text = { Text("\"${item.name}\" will be deleted permanently.") })
 }
 
 // MARK: while recording
@@ -309,26 +309,26 @@ private fun Running(activity: MainActivity, view: View) {
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(12.dp).background(if (view.seconds % 2 == 0L) Red else Red.copy(alpha = 0.3f), CircleShape))
-                    Text("रिकॉर्डिंग चल रही है", Modifier.padding(start = 10.dp), color = Red, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Recording in progress", Modifier.padding(start = 10.dp), color = Red, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(time(view.seconds), Modifier.padding(vertical = 8.dp), fontSize = 60.sp, fontWeight = FontWeight.Light)
                 Spacer(Modifier.height(20.dp))
                 Card {
-                    Meter(rememberVectorPainter(Icons.Filled.Person), "सामने वाला", view.other, Amber)
+                    Meter(rememberVectorPainter(Icons.Filled.Person), "Other person", view.other, Amber)
                     if (activity.choices.voice == 1) {
                         Spacer(Modifier.height(18.dp))
-                        Meter(painterResource(R.drawable.mic), "आप", view.voice, Teal)
+                        Meter(painterResource(R.drawable.mic), "You", view.voice, Teal)
                     }
                 }
-                Small("अब मीटिंग पर जाएँ। रिकॉर्डिंग चलती रहेगी। नोटिफ़िकेशन से भी रोक सकते हैं।", Modifier.padding(top = 16.dp))
+                Small("Go to your meeting now. Recording continues in the background. You can also stop it from the notification.", Modifier.padding(top = 16.dp))
                 Spacer(Modifier.weight(1f))
             }
             else -> {
                 Spacer(Modifier.weight(1f))
                 CircularProgressIndicator()
-                Text(if (view.phase == Now.Phase.SAVING) "सेव हो रहा है…" else "तैयारी हो रही है…", Modifier.padding(top = 20.dp), fontSize = 20.sp,
+                Text(if (view.phase == Now.Phase.SAVING) "Saving…" else "Getting ready…", Modifier.padding(top = 20.dp), fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold)
-                if (view.phase == Now.Phase.CONNECTING) Small("30 सेकंड तक लग सकते हैं। \"Allow USB debugging?\" पूछे, तो \"Always allow\" पर टिक करके Allow दबाएँ।",
+                if (view.phase == Now.Phase.CONNECTING) Small("This can take up to 30 seconds. If the phone asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow.",
                     Modifier.padding(top = 10.dp))
                 Spacer(Modifier.weight(1f))
             }
@@ -336,7 +336,7 @@ private fun Running(activity: MainActivity, view: View) {
         if (view.phase != Now.Phase.SAVING) Button({ RecordService.stop(activity) }, Modifier.fillMaxWidth().height(60.dp),
             shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Color.White)) {
             Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(3.dp)))
-            Text(if (view.phase == Now.Phase.RECORDING) "रोकें और सेव करें" else "रद्द करें", Modifier.padding(start = 12.dp), fontSize = 18.sp)
+            Text(if (view.phase == Now.Phase.RECORDING) "Stop and save" else "Cancel", Modifier.padding(start = 12.dp), fontSize = 18.sp)
         }
     }
 }
@@ -347,7 +347,7 @@ private fun Meter(icon: Painter, name: String, level: Int, color: Color) {
     val part = kotlin.math.sqrt(level.coerceIn(0, 100) / 100f)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = color)
-        Text(name, Modifier.padding(start = 10.dp).width(96.dp))
+        Text(name, Modifier.padding(start = 10.dp).width(108.dp))
         Box(Modifier.weight(1f).height(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(color, CircleShape))
         }
@@ -357,9 +357,9 @@ private fun Meter(icon: Painter, name: String, level: Int, color: Color) {
 // MARK: settings
 
 private val microphones = listOf(
-    Triple("सामान्य माइक", "ज़्यादातर फ़ोन के लिए यही सही है।", "सलाह"),
-    Triple("बोलकर लिखने वाला माइक", "इसे चुनें, अगर रिकॉर्डिंग के दौरान सामने वाले को आपकी आवाज़ जाना बंद हो जाए।", null),
-    Triple("कॉल वाला माइक", "इसे चुनें, अगर स्पीकर पर सामने वाले की आवाज़ गूँजे या दो बार आए।", null))
+    Triple("Standard microphone", "Right for most phones. Keep this one if everything works.", "Recommended"),
+    Triple("Voice typing microphone", "Choose this if the other person stops hearing you while you record.", null),
+    Triple("Call microphone", "Choose this if the other person's voice echoes or is heard twice on speaker.", null))
 
 @Composable
 private fun SettingsPage(activity: MainActivity, view: View, back: () -> Unit) {
@@ -367,10 +367,10 @@ private fun SettingsPage(activity: MainActivity, view: View, back: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Header("सेटिंग्स", back)
+        Header("Settings", back)
         Card {
-            Title("माइक का मोड")
-            Small("आपकी आवाज़ किस तरह पकड़ी जाए। सब ठीक चल रहा हो, तो इसे न बदलें।", Modifier.padding(top = 4.dp, bottom = 8.dp))
+            Title("Microphone mode")
+            Small("How the app picks up your voice. Change it only if you have one of the problems below.", Modifier.padding(top = 4.dp, bottom = 8.dp))
             microphones.forEachIndexed { index, (name, use, badge) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).selectable(choices.mode == index, role = Role.RadioButton) { choices.mode = index }
                     .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -386,27 +386,27 @@ private fun SettingsPage(activity: MainActivity, view: View, back: () -> Unit) {
                     }
                 }
             }
-            Small("चुने हुए मोड में माइक बिल्कुल चुप मिले, तो ऐप खुद अगला मोड आज़माता है।", Modifier.padding(top = 8.dp))
+            Small("If the chosen mode gives no sound at all, the app tries the next one by itself.", Modifier.padding(top = 8.dp))
         }
         Card {
-            Title("वीडियो क्वालिटी")
+            Title("Video quality")
             Quality(choices, Modifier.padding(top = 10.dp))
         }
         Card {
-            Title("बैंकिंग ऐप्स")
-            Small(if (view.optionsOn) "Developer options अभी ऑन हैं, इसलिए कुछ बैंकिंग ऐप्स रुक सकते हैं।"
-                else "Developer options बंद हैं। ऐप उन्हें सिर्फ़ रिकॉर्डिंग के दौरान ऑन करता है। उस समय बैंकिंग ऐप्स न खोलें।", Modifier.padding(top = 4.dp))
-            if (view.optionsOn) Button({ Switches.turnOff(activity) }, Modifier.padding(top = 10.dp)) { Text("Developer options बंद करें") }
+            Title("Banking apps")
+            Small(if (view.optionsOn) "Developer options are on right now, so some banking apps may refuse to open."
+                else "Developer options are off. The app turns them on only while recording. Do not open banking apps during that time.", Modifier.padding(top = 4.dp))
+            if (view.optionsOn) Button({ Switches.turnOff(activity) }, Modifier.padding(top = 10.dp)) { Text("Turn off Developer options") }
         }
         Card {
-            Title("फ़ोन रीस्टार्ट होने के बाद")
-            Small("पहली रिकॉर्डिंग के समय Wi-Fi से जुड़े रहें। उसके बाद मोबाइल डेटा पर भी चलेगा। सफ़र से पहले घर पर 5 सेकंड की एक रिकॉर्डिंग कर लें।", Modifier.padding(top = 4.dp))
+            Title("After restarting the phone")
+            Small("Stay on Wi-Fi for the first recording. After that, mobile data works too. Before you travel, make a 5-second recording at home.", Modifier.padding(top = 4.dp))
         }
         Card {
-            Title("मदद")
-            Small("कुछ गड़बड़ हो, तो रिपोर्ट कॉपी करके भेजें। उसमें फ़ोन का मॉडल और एरर होते हैं, कोई आवाज़ या निजी जानकारी नहीं।", Modifier.padding(top = 4.dp))
-            OutlinedButton(activity::copyReport, Modifier.padding(top = 10.dp), enabled = view.hasReport) { Text("रिपोर्ट कॉपी करें") }
-            TextButton({ asking = true }) { Text("फ़ोन से जुड़ाव दोबारा करें") }
+            Title("Help")
+            Small("If something goes wrong, copy the report and send it. It has the phone model and error details, but no sound.", Modifier.padding(top = 4.dp))
+            OutlinedButton(activity::copyReport, Modifier.padding(top = 10.dp), enabled = view.hasReport) { Text("Copy report") }
+            TextButton({ asking = true }) { Text("Set up the connection again") }
         }
         Small("Meet Recorder ${BuildConfig.VERSION_NAME} • Tahir Mansuri", Modifier.padding(vertical = 10.dp))
     }
@@ -415,9 +415,9 @@ private fun SettingsPage(activity: MainActivity, view: View, back: () -> Unit) {
             asking = false
             activity.forgetPairing()
             activity.pair()
-        }) { Text("शुरू करें") }
-    }, dismissButton = { TextButton({ asking = false }) { Text("रहने दें") } }, title = { Text("दोबारा जोड़ें?") },
-        text = { Text("यह तभी करें जब रिकॉर्डिंग शुरू न हो रही हो। Wi-Fi चाहिए, और Wireless debugging से 6 अंकों का कोड फिर डालना होगा।") })
+        }) { Text("Start") }
+    }, dismissButton = { TextButton({ asking = false }) { Text("Cancel") } }, title = { Text("Set up again?") },
+        text = { Text("Do this only if recording does not start. You need Wi-Fi, and you will enter a new 6-digit code from Wireless debugging.") })
 }
 
 // MARK: setup
@@ -443,29 +443,29 @@ private fun Setup(activity: MainActivity, view: View) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Header("Meet Recorder")
-        Banner(Icons.Filled.Info, MaterialTheme.colorScheme.primary, "एक बार का सेटअप। इससे ऐप कॉल में सामने वाले की आवाज़ भी रिकॉर्ड कर पाएगा। " +
-            "पूरा होते ही Developer options अपने आप बंद हो जाएँगे।")
+        Banner(Icons.Filled.Info, MaterialTheme.colorScheme.primary, "One-time setup. It lets the app record the other person's voice in calls. " +
+            "Developer options turn off by themselves when it is done.")
         if (view.pairing.startsWith("FAILED")) Banner(Icons.Filled.Warning, Red, view.pairing.removePrefix("FAILED: "))
         if (view.paired) {
-            Step(1, "Wireless debugging ऑन रखें", "फ़ोन Wi-Fi से जुड़ा हो। कोड दोबारा नहीं चाहिए, पेयरिंग हो चुकी है।") {
-                OutlinedButton(activity::openDeveloper, Modifier.padding(top = 10.dp)) { Text("Developer options खोलें") }
+            Step(1, "Keep Wireless debugging on", "The phone must be on Wi-Fi. Pairing is done, so no new code is needed.") {
+                OutlinedButton(activity::openDeveloper, Modifier.padding(top = 10.dp)) { Text("Open Developer options") }
             }
-            Step(2, "जुड़ाव पूरा करें", "\"Allow USB debugging?\" पूछे, तो \"Always allow\" पर टिक करके Allow दबाएँ।") {
-                Button(activity::pair, Modifier.padding(top = 10.dp)) { Text("जुड़ाव पूरा करें") }
+            Step(2, "Finish connecting", "If the phone asks \"Allow USB debugging?\", tick \"Always allow\" and tap Allow.") {
+                Button(activity::pair, Modifier.padding(top = 10.dp)) { Text("Finish connecting") }
             }
-            TextButton(activity::forgetPairing) { Text("शुरू से पेयरिंग करें") }
+            TextButton(activity::forgetPairing) { Text("Pair again from the start") }
         } else {
-            Step(1, "Wi-Fi से जुड़ें", "सेटअप के दौरान फ़ोन किसी Wi-Fi से जुड़ा होना चाहिए।")
-            Step(2, "Developer options खोलें", "About phone में Device identifiers खोलें और Build number पर 7 बार टैप करें।") {
-                OutlinedButton(activity::openAbout, Modifier.padding(top = 10.dp)) { Text("About phone खोलें") }
+            Step(1, "Connect to Wi-Fi", "The phone must be on Wi-Fi during setup.")
+            Step(2, "Open Developer options", "In About phone, open Device identifiers and tap Build number 7 times.") {
+                OutlinedButton(activity::openAbout, Modifier.padding(top = 10.dp)) { Text("Open About phone") }
             }
-            Step(3, "Wireless debugging से जोड़ें", "बटन दबाएँ। खुलने वाले पेज में Wireless debugging ऑन करें, उसके नाम पर टैप करें और " +
-                "\"Pair device with pairing code\" खोलें।") {
-                Button(activity::pair, Modifier.padding(top = 10.dp)) { Text("जोड़ना शुरू करें") }
+            Step(3, "Connect with Wireless debugging", "Tap the button. On the page that opens, turn on Wireless debugging, tap its name, and open " +
+                "\"Pair device with pairing code\".") {
+                Button(activity::pair, Modifier.padding(top = 10.dp)) { Text("Start connecting") }
             }
-            Step(4, "कोड डालें", "कोड वाला पेज खुला रखें। ऊपर से नोटिफ़िकेशन खींचें, \"कोड डालें\" दबाएँ और 6 अंक लिखें।")
+            Step(4, "Enter code", "Keep the page with the code open. Pull down the notifications, tap \"Enter code\" and type the 6 digits.")
         }
-        if (view.hasReport) TextButton(activity::copyReport) { Text("रिपोर्ट कॉपी करें") }
+        if (view.hasReport) TextButton(activity::copyReport) { Text("Copy report") }
         Spacer(Modifier.height(12.dp))
     }
 }

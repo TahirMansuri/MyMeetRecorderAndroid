@@ -84,7 +84,7 @@ class RecordService : Service() {
         Now.saved = null
         Now.notes.clear()
         Now.other = 0; Now.voice = 0; Now.otherBest = 0; Now.voiceBest = 0
-        startForeground(ID, note("तैयारी हो रही है…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        startForeground(ID, note("Getting ready…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "meetrecorder:record")
             .apply { acquire(6 * 3600_000L) }
         projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra("code", 0), consent)
@@ -106,7 +106,7 @@ class RecordService : Service() {
                 begin(small)
                 Now.startedAt = System.currentTimeMillis()
                 Now.phase = Now.Phase.RECORDING
-                getSystemService(NotificationManager::class.java).notify(ID, note("रिकॉर्डिंग चल रही है"))
+                getSystemService(NotificationManager::class.java).notify(ID, note("Recording in progress"))
                 listen(pipe)
             } catch (error: Throwable) {
                 Now.note(error.toString())
@@ -131,9 +131,9 @@ class RecordService : Service() {
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/MeetRecorder")
             put(MediaStore.Video.Media.IS_PENDING, 1)
-        }) ?: throw IOException("फ़ाइल नहीं बनी")
+        }) ?: throw IOException("The file could not be created")
         file = uri
-        val descriptor = contentResolver.openFileDescriptor(uri, "rw") ?: throw IOException("फ़ाइल नहीं खुली")
+        val descriptor = contentResolver.openFileDescriptor(uri, "rw") ?: throw IOException("The file could not be opened")
         target = descriptor
         val writer = Writer(MediaMuxer(descriptor.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4), System.nanoTime() / 1000)
         this.writer = writer
@@ -154,7 +154,7 @@ class RecordService : Service() {
         thread { drain(video, writer, Writer.VIDEO) }
         thread { drain(sound, writer, Writer.SOUND) }
         display = projection?.createVirtualDisplay("Meet Recorder", width, height, resources.displayMetrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null) ?: throw IOException("स्क्रीन रिकॉर्डिंग शुरू नहीं हुई")
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null) ?: throw IOException("Screen recording did not start")
     }
 
     private fun videoEncoder(width: Int, height: Int, rate: Int): MediaCodec {
@@ -178,7 +178,7 @@ class RecordService : Service() {
                 codec?.release()
             }
         }
-        throw problem ?: IOException("वीडियो एनकोडर नहीं मिला")
+        throw problem ?: IOException("No video encoder was found")
     }
 
     // MARK: while it runs
@@ -193,7 +193,7 @@ class RecordService : Service() {
                 from = 0
                 until = 0
                 val count = stream.read(buffer, 0, buffer.size)
-                if (count <= 0) throw EOFException("आवाज़ का जुड़ाव टूट गया")
+                if (count <= 0) throw EOFException("The sound connection was lost")
                 until = count
             }
             return buffer[from++].toInt() and 255
@@ -208,7 +208,7 @@ class RecordService : Service() {
             while (matched < SoundPipe.HELLO.size) {
                 val value = byte().toByte()
                 matched = if (value == SoundPipe.HELLO[matched]) matched + 1 else if (value == SoundPipe.HELLO[0]) 1 else 0
-                if (++seen > 20_000) throw IOException("आवाज़ वाला हिस्सा शुरू नहीं हुआ")
+                if (++seen > 20_000) throw IOException("The sound part did not start")
             }
         }
     }
@@ -219,7 +219,7 @@ class RecordService : Service() {
             while (!stopping) {
                 val type = pipe.byte()
                 val length = pipe.number()
-                if (length < 0 || length > 1_000_000) throw IOException("आवाज़ का डेटा बिगड़ा ($length)")
+                if (length < 0 || length > 1_000_000) throw IOException("The sound data was damaged ($length)")
                 val content = ByteBuffer.wrap(pipe.bytes(length))
                 when (type) {
                     SoundPipe.SOUND -> encode(sound, content.long / 1000, content)
@@ -235,7 +235,7 @@ class RecordService : Service() {
         } catch (error: Throwable) {
             if (!stopping) {
                 Now.note(error.toString())
-                finish("रिकॉर्डिंग रुक गई: ${error.message}. तब तक का वीडियो सेव हो गया है।")
+                finish("Recording stopped: ${error.message}. The video up to that point is saved.")
             }
         }
         // The end of the sound, from the same thread that fed it.
@@ -273,7 +273,7 @@ class RecordService : Service() {
         } catch (error: Throwable) {
             if (!stopping) {
                 Now.note("encoder: $error")
-                finish("रिकॉर्डिंग रुक गई: $error")
+                finish("Recording stopped: $error")
             }
         } finally {
             ended.countDown()
@@ -344,10 +344,10 @@ class RecordService : Service() {
                     Now.saved = uri
                     if (message == null) {
                         message = when {
-                            Now.otherBest < 2 && Now.voiceBest < 2 -> "सेव हो गया, पर किसी की आवाज़ नहीं आई।"
-                            Now.otherBest < 2 -> "सेव हो गया, पर सामने वाले की आवाज़ नहीं आई।"
-                            Now.voiceBest < 2 -> "सेव हो गया, पर आपकी आवाज़ नहीं आई।"
-                            else -> "सेव हो गया। दोनों की आवाज़ है।"
+                            Now.otherBest < 2 && Now.voiceBest < 2 -> "Saved, but neither voice was heard."
+                            Now.otherBest < 2 -> "Saved, but the other person's voice was not heard."
+                            Now.voiceBest < 2 -> "Saved, but your voice was not heard."
+                            else -> "Saved with both voices."
                         }
                     }
                 } else if (uri != null) {
@@ -355,7 +355,7 @@ class RecordService : Service() {
                 }
             } catch (error: Throwable) {
                 Now.note("saving: $error")
-                message = "फ़ाइल सेव करने में दिक्कत आई: ${error.message}"
+                message = "The file could not be saved: ${error.message}"
             }
             try { display?.release() } catch (_: Exception) { }
             try { projection?.stop() } catch (_: Exception) { }
@@ -364,7 +364,7 @@ class RecordService : Service() {
             AdbLink.get(this).leave()
             Switches.restore(this)
             try { wake?.release() } catch (_: Exception) { }
-            Now.message = message ?: "रिकॉर्डिंग रद्द हुई।"
+            Now.message = message ?: "Recording cancelled."
             Now.phase = Now.Phase.IDLE
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -373,13 +373,13 @@ class RecordService : Service() {
 
     private fun note(text: String): Notification {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("record", "रिकॉर्डिंग", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel("record", "Recordings", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 2, Intent(this, RecordService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "record").setSmallIcon(R.drawable.small).setContentTitle("Meet Recorder").setContentText(text)
             .setContentIntent(open).setOngoing(true).setUsesChronometer(Now.phase == Now.Phase.RECORDING).setShowWhen(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.small), "रोकें और सेव करें", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.small), "Stop and save", stop).build())
             .build()
     }
 

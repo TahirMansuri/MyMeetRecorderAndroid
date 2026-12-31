@@ -80,18 +80,18 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
         connectWireless()
         val answer = run("pm grant ${context.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
         Now.note("grant: ${answer.trim().ifEmpty { "ok" }}")
-        if (!Switches.allowed(context)) throw IOException("इजाज़त नहीं मिली: $answer")
+        if (!Switches.allowed(context)) throw IOException("Permission was not granted: $answer")
         // The setup is complete here. If the port fails, the first recording tries it again.
         try { listenOnPort() } catch (error: Exception) { Now.note("port: $error") }
     }
 
     /** Connects over Wireless debugging. Its port is different every time it is turned on. */
     private fun connectWireless() {
-        var problem = "Wireless debugging का पोर्ट नहीं मिला"
+        var problem = "The Wireless debugging port was not found"
         try {
             for (attempt in 1..3) {
                 if (Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) != 1) {
-                    throw IOException("Wireless debugging बंद है। उसे ऑन करके फिर कोशिश करें।")
+                    throw IOException("Wireless debugging is off. Turn it on and try again.")
                 }
                 // Some phones do not announce the port, so look for it on the phone itself first.
                 val ports = openPorts()
@@ -105,7 +105,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
                                 Now.note("connected on port $port")
                                 return
                             }
-                            problem = "फ़ोन ने जवाब नहीं दिया"
+                            problem = "The phone did not answer"
                         } catch (error: Exception) {
                             problem = error.message ?: error.javaClass.simpleName
                         }
@@ -162,7 +162,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
     private fun listenOnPort() {
         try { openStream("tcpip:$PORT").use { readAll(it) } } catch (_: IOException) { }
         leave()
-        reach(10) || throw IOException("फ़ोन ने पोर्ट नहीं खोला")
+        reach(10) || throw IOException("The phone did not open the port")
     }
 
     private fun reach(seconds: Int): Boolean {
@@ -180,8 +180,8 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
     fun openSound(microphone: Int): AdbStream {
         if (!reach(6)) {
             // After a restart the phone has forgotten the port. Wi-Fi is needed once to set it again.
-            if (!onWifi()) throw IOException("फ़ोन रीस्टार्ट होने के बाद पहली रिकॉर्डिंग के समय Wi-Fi से जुड़े रहना ज़रूरी है। " +
-                "किसी भी Wi-Fi से जुड़कर फिर कोशिश करें।")
+            if (!onWifi()) throw IOException("The first recording after a phone restart needs Wi-Fi. " +
+                "Connect to any Wi-Fi and try again.")
             Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
             connectWireless()
             listenOnPort()

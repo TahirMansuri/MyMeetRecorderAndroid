@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     fun open(intent: Intent) {
-        try { startActivity(intent) } catch (_: Exception) { say("यह पेज इस फ़ोन पर नहीं खुला") }
+        try { startActivity(intent) } catch (_: Exception) { say("This page did not open on this phone") }
     }
 
     fun record() {
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app ${BuildConfig.VERSION_NAME}\n" +
             "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
-        say("रिपोर्ट कॉपी हो गई")
+        say("Report copied")
     }
 
     // MARK: recordings
@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
     fun play(uri: Uri) = open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 
     fun share(uri: Uri) = open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }, "रिकॉर्डिंग भेजें"))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }, "Share recording"))
 
     fun delete(uri: Uri) {
         try {
@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
         } catch (error: SecurityException) {
             throw error
         } catch (_: Exception) {
-            say("नाम नहीं बदला। शायद इस नाम की फ़ाइल पहले से है।")
+            say("The name was not changed. A file with this name may already exist.")
         }
     }
 }
