@@ -2,9 +2,11 @@
 
 Records the screen with **both sides of a call**: the other person and you, in one MP4. Works with calls in apps such as WhatsApp and Google Meet.
 
+![The setup, the home page in light and dark, the settings, and a running recording](docs/screens.jpg)
+
 Android does not give the sound of a call to ordinary apps, so most screen recorders only catch your own voice. This app connects to the phone's own debugging service (ADB) from inside the phone, which may hear it. It needs no root, no computer and no other app.
 
-> **Status: early.** Checked on an Android 16 emulator. Whether both voices arrive also depends on the phone.
+> Runs on a Motorola Edge 50 Fusion with Android 16, and is checked on an emulator with every change. Whether both voices arrive depends on the phone.
 
 ## Set up once
 
