@@ -1,7 +1,8 @@
 #!/bin/bash
 # On an Android 16 emulator: records the screen with a tone that plays like a call, and checks the file.
 set -uo pipefail
-ID=io.github.tahirmansuri.meetrecorder; bad() { echo "FAIL $1"; adb logcat -d -b crash | tail -40; adb logcat -d | grep -iE "meetrec|AndroidRuntime" | tail -40; exit 1; }
+ID=io.github.tahirmansuri.meetrecorder; words() { adb shell uiautomator dump /sdcard/ui.xml; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40; }
+bad() { echo "FAIL $1"; words; adb logcat -d -b crash | tail -40; adb logcat -d | grep -iE "meetrec|AndroidRuntime" | tail -40; exit 1; }
 tap() {     # presses the button with this text, waiting for it
   for i in $(seq 1 "${2:-20}"); do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull -q /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
@@ -19,7 +20,8 @@ PY
   done
   return 1
 }
-adb install -r -g app/build/outputs/apk/release/app-release.apk || exit 1
+adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb shell pm grant $ID android.permission.POST_NOTIFICATIONS
 adb shell am start -n $ID/.MainActivity >/dev/null; sleep 4
 adb exec-out screencap -p > /tmp/setup.png
 tap "जोड़ना शुरू करें" || bad "no setup button"; sleep 3; adb shell pidof $ID >/dev/null || bad "closed while waiting for the code"
