@@ -32,8 +32,10 @@ adb root; sleep 3; adb wait-for-device
 adb shell settings put global adb_wifi_enabled 1; tap "^Allow$" 6 || true
 send() { adb shell am start-foreground-service -n $ID/.PairService --ez keep true --es code "$1" >/dev/null; }
 page() {
-  adb shell am start -S -n com.android.settings/.SubSettings --es :settings:show_fragment com.android.settings.development.WirelessDebuggingFragment >/dev/null
-  sleep 3; tap "Pair device with pairing code" 15 || bad "no pairing page"; sleep 4
+  adb shell am force-stop com.android.settings; adb shell settings put global development_settings_enabled 1
+  adb shell am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS >/dev/null; sleep 4
+  for swipe in $(seq 1 14); do tap "^Wireless debugging$" 1 && break; adb shell input swipe 540 1700 540 900 400; sleep 1; done
+  sleep 3; tap "^Pair device with pairing code$" 15 || bad "no pairing page"; sleep 4
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null; CODE=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9]{6}"' | grep -oE '[0-9]{6}' | head -1); echo "code: ${CODE:-none}"; [ -n "$CODE" ] || { words; adb shell settings get global adb_wifi_enabled; adb shell dumpsys wifi | grep -m2 "mWifiInfo\|Wi-Fi is"; adb logcat -d -s MeetRecorder:*; bad "no code on the page"; }
 }
 allowed() { adb shell dumpsys package $ID | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
