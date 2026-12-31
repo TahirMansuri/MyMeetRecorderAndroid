@@ -27,6 +27,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The phone's own debugging service, reached from inside the phone. */
 class AdbLink private constructor(private val context: Context) : AbsAdbConnectionManager() {
@@ -84,38 +85,78 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
         try { listenOnPort() } catch (error: Exception) { Now.note("port: $error") }
     }
 
-    /** Finds the port that the phone announces on the Wi-Fi, and connects to it. */
+    /** Connects over Wireless debugging. Its port is different every time it is turned on. */
     private fun connectWireless() {
-        var problem = "Wireless debugging का पोर्ट नहीं मिला। वह ऑन है?"
-        for (attempt in 1..4) {
-            val found = LinkedBlockingQueue<Pair<String, Int>>()
-            val finder = AdbMdns(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT) { address, port ->
-                val host = address?.hostAddress
-                if (host != null && port > 0) found.offer(host to port)
-            }
-            finder.start()
-            try {
-                val (host, port) = found.poll(8, TimeUnit.SECONDS) ?: continue
-                for (name in listOf(host, "127.0.0.1")) {
-                    try {
-                        leave()
-                        if (connect(name, port)) {
-                            Now.note("connected on port $port")
-                            return
-                        }
-                        problem = "फ़ोन ने जवाब नहीं दिया"
-                    } catch (error: Exception) {
-                        problem = error.message ?: error.javaClass.simpleName
-                    }
-                    Now.note("connect $attempt $name:$port: $problem")
+        var problem = "Wireless debugging का पोर्ट नहीं मिला"
+        try {
+            for (attempt in 1..3) {
+                if (Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) != 1) {
+                    throw IOException("Wireless debugging बंद है। उसे ऑन करके फिर कोशिश करें।")
                 }
-            } finally {
-                finder.stop()
+                // Some phones do not announce the port, so look for it on the phone itself first.
+                val ports = openPorts()
+                Now.note("open ports: ${ports.joinToString(" ")}")
+                for (port in ports + announcedPorts()) {
+                    for (host in listOf("127.0.0.1") + ownAddresses()) {
+                        try {
+                            leave()
+                            setTimeout(6, TimeUnit.SECONDS)
+                            if (connect(host, port)) {
+                                Now.note("connected on port $port")
+                                return
+                            }
+                            problem = "फ़ोन ने जवाब नहीं दिया"
+                        } catch (error: Exception) {
+                            problem = error.message ?: error.javaClass.simpleName
+                        }
+                        Now.note("port $port at ${if (host == "127.0.0.1") "home" else "wifi"}: $problem")
+                    }
+                }
+                Thread.sleep(1500)
             }
-            Thread.sleep(1000)
+        } finally {
+            setTimeout(30, TimeUnit.SECONDS)
         }
         throw IOException(problem)
     }
+
+    /** Ports of this phone, and of nothing else, on which something is listening. */
+    private fun openPorts(): List<Int> {
+        val found = java.util.concurrent.ConcurrentSkipListSet<Int>()
+        val next = java.util.concurrent.atomic.AtomicInteger(30_000)
+        val home = java.net.InetAddress.getByName("127.0.0.1")
+        List(16) {
+            thread {
+                while (true) {
+                    val port = next.getAndIncrement()
+                    if (port > 61_000) break
+                    try {
+                        java.net.Socket().use { it.connect(java.net.InetSocketAddress(home, port), 300) }
+                        found += port
+                    } catch (_: IOException) { }
+                }
+            }
+        }.forEach { it.join() }
+        return found.toList()
+    }
+
+    private fun announcedPorts(): List<Int> {
+        val found = LinkedBlockingQueue<Int>()
+        val finder = AdbMdns(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT) { _, port -> if (port > 0) found.offer(port) }
+        return try {
+            finder.start()
+            listOfNotNull(found.poll(5, TimeUnit.SECONDS))
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            try { finder.stop() } catch (_: Exception) { }
+        }
+    }
+
+    private fun ownAddresses(): List<String> = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.name.startsWith("wlan") }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
+    } catch (_: Exception) { emptyList() }
 
     /** Until the next restart, the phone then accepts connections from itself without Wi-Fi. */
     private fun listenOnPort() {

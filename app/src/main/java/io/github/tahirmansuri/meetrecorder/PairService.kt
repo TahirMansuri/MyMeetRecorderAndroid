@@ -55,6 +55,9 @@ class PairService : Service() {
             // Pairing lasts, so after a later failure only the connection has to be tried again.
             if (typed != null || store.getBoolean("done", false)) {
                 step = "जुड़ाव"
+                // Two searches at once disturb each other on some phones.
+                finder?.stop()
+                finder = null
                 show(note("जोड़ रहे हैं…", "Wireless debugging ऑन रहने दें", false))
                 link.finishPairing()
                 done(link, keep)
@@ -66,7 +69,7 @@ class PairService : Service() {
             Now.note("$step: $error")
             state = "FAILED: $step: $what"
             link.leave()
-            wait("$step नहीं हुआ: $what")
+            if (step == "जुड़ाव" && store.getBoolean("done", false)) retry(what) else wait("$step नहीं हुआ: $what")
         }
     }
 
@@ -79,6 +82,15 @@ class PairService : Service() {
         getSystemService(NotificationManager::class.java)
             .notify(ID + 1, note("हो गया!", "Meet Recorder खोलें। Developer options अब बंद हैं।", false, false))
         stopSelf()
+    }
+
+    /** The code was right, so only the connection is tried again. */
+    private fun retry(problem: String) {
+        val again = PendingIntent.getForegroundService(this, 3, Intent(this, PairService::class.java).setAction("retry"), PendingIntent.FLAG_IMMUTABLE)
+        val text = "पेयरिंग हो चुकी है, नया कोड नहीं चाहिए। Wi-Fi और Wireless debugging ऑन रखकर \"फिर कोशिश करें\" दबाएँ।\n\n($problem)"
+        show(Notification.Builder.recoverBuilder(this, note("जुड़ाव नहीं बना", text, false))
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.small), "फिर कोशिश करें", again).build())
+            .setOnlyAlertOnce(false).build())
     }
 
     /** Looks for the page with the code afresh each time, because every page has a new port. */

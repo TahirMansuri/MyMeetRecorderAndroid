@@ -44,7 +44,7 @@ send 000000; sleep 4; allowed && bad "a code without a page was accepted"
 page; send "$CODE"
 for i in $(seq 1 40); do allowed && break; sleep 1; done
 adb wait-for-device; allowed || { adb logcat -d -s MeetRecorder:* | tail -30; adb shell dumpsys notification --noredact | grep -A2 "android.title\|android.bigText" | tail -12; bad "pairing did not finish"; }
-echo "PAIRED after $i seconds"; sleep 12; adb wait-for-device
+adb logcat -d -s MeetRecorder:I | grep MeetRecorder: ; echo "PAIRED after $i seconds"; sleep 12; adb wait-for-device
 adb shell am force-stop com.android.settings
 adb shell appops set $ID PROJECT_MEDIA allow
 APK=$(adb shell pm path $ID | sed 's/package://' | tr -d '\r')

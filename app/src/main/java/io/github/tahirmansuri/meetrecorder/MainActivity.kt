@@ -140,6 +140,18 @@ class MainActivity : Activity() {
         text("एक बार का सेटअप", 20f)
         text("कॉल की आवाज़ Android आम ऐप्स को नहीं देता। यह सेटअप वह रास्ता खोलता है। इसके बाद Developer options बंद हो जाएँगे, और " +
             "ऐप उन्हें सिर्फ़ रिकॉर्डिंग के दौरान ऑन करेगा।")
+        if (getSharedPreferences("pairing", MODE_PRIVATE).getBoolean("done", false)) {
+            text("पेयरिंग हो चुकी है। अब सिर्फ़ यह करें: Wi-Fi और Wireless debugging ऑन रखें और बटन दबाएँ।", color = green)
+            button("जुड़ाव पूरा करें") { PairService.start(this) }
+            button("Wireless debugging खोलें") { open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+            if (PairService.state.startsWith("FAILED")) text(PairService.state.removePrefix("FAILED: "), color = red)
+            button("शुरू से पेयरिंग करें") {
+                getSharedPreferences("pairing", MODE_PRIVATE).edit().clear().commit()
+                refreshSoon()
+            }
+            report()
+            return
+        }
         text("1. फ़ोन को Wi-Fi से जोड़ें।")
         text("2. Build number पर 7 बार टैप करें, ताकि Developer options खुल जाएँ। (About phone → Device identifiers)")
         button("About phone खोलें") { open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
@@ -177,7 +189,7 @@ class MainActivity : Activity() {
     private fun report() {
         if (Now.notes.isNotEmpty()) button("रिपोर्ट कॉपी करें") {
             // The phone's model, how loud each side was, and errors. No sound and nothing personal.
-            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.3\n" +
+            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.4\n" +
                 "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
             Toast.makeText(this, "कॉपी हो गई", Toast.LENGTH_SHORT).show()
