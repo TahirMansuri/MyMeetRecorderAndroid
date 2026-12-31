@@ -5,53 +5,77 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
-import android.text.format.Formatter
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
-/** One page: the setup the first time, then the record button and the recordings. */
-class MainActivity : Activity() {
-    private val handler = Handler(Looper.getMainLooper())
-    private lateinit var page: LinearLayout
-    private var shown = ""
-    private var clock: TextView? = null
-    private var otherBar: ProgressBar? = null
-    private var voiceBar: ProgressBar? = null
-    private val store by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
-    private val red = Color.rgb(230, 80, 70)
-    private val green = Color.rgb(70, 170, 100)
+data class Recording(val uri: Uri, val name: String, val bytes: Long, val millis: Long, val added: Long)
+
+/** The user's choices. */
+class Choices(context: Context) {
+    private val store = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
+
+    var clear by State("size", store.getInt("size", 0)) { store.edit().putInt("size", it).apply() }
+    var voice by State("voice", if (store.getInt("microphone", 0) == 3) 0 else store.getInt("voice", 1)) { store.edit().putInt("voice", it).apply() }
+    var mode by State("mode", store.getInt("microphone", 0).takeIf { it in 0..2 } ?: 0) { store.edit().putInt("microphone", it).apply() }
+
+    private class State(name: String, start: Int, private val save: (Int) -> Unit) {
+        private var value by mutableStateOf(start)
+        operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>) = value
+        operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, new: Int) {
+            value = new
+            save(new)
+        }
+    }
+}
+
+/** Does what the buttons ask for. The pages themselves are in Pages.kt. */
+class MainActivity : ComponentActivity() {
+    lateinit var choices: Choices
+        private set
+    var recordings by mutableStateOf(listOf<Recording>())
+        private set
+    private var renaming: Pair<Uri, String>? = null
+
+    private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            RecordService.start(this, result.resultCode, data, choices.clear == 0, if (choices.voice == 0) -1 else choices.mode)
+        }
+    }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    /** Android asks the user itself about recordings that an earlier installation of the app made. */
+    private val approval = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val pending = renaming
+        renaming = null
+        if (result.resultCode == Activity.RESULT_OK && pending != null) write(pending.first, pending.second)
+        load()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val space = (20 * resources.displayMetrics.density).toInt()
-        page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(space, space, space, space)
-        }
-        setContentView(ScrollView(this).apply {
-            addView(page)
-            fitsSystemWindows = true
-        })
+        choices = Choices(this)
+        enableEdgeToEdge()
+        setContent { App(this) }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -59,197 +83,92 @@ class MainActivity : Activity() {
         super.onResume()
         // A recording that was cut off may have left Developer options on.
         if (Now.phase == Now.Phase.IDLE) Switches.restore(this)
-        shown = ""
-        refresh()
+        load()
     }
 
-    override fun onPause() {
-        handler.removeCallbacksAndMessages(null)
-        super.onPause()
+    fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    fun open(intent: Intent) {
+        try { startActivity(intent) } catch (_: Exception) { say("यह पेज इस फ़ोन पर नहीं खुला") }
     }
 
-    /** Builds the page anew only when something other than the clock has changed. */
-    private fun refresh() {
-        val key = "${Switches.allowed(this)} ${Now.phase} ${Now.message} ${PairService.state} ${Switches.areOn(this)}"
-        if (key != shown) {
-            shown = key
-            page.removeAllViews()
-            text("Meet Recorder", 26f)
-            when {
-                Now.phase != Now.Phase.IDLE -> running()
-                Switches.allowed(this) -> ready()
-                else -> setup()
-            }
-        }
-        if (Now.phase == Now.Phase.RECORDING) {
-            val seconds = (System.currentTimeMillis() - Now.startedAt) / 1000
-            clock?.text = String.format("%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-            otherBar?.progress = Now.other
-            voiceBar?.progress = Now.voice
-        }
-        handler.postDelayed({ refresh() }, 400)
-    }
-
-    // MARK: pieces
-
-    private fun text(value: String, size: Float = 16f, color: Int? = null) = TextView(this).apply {
-        text = value
-        textSize = size
-        color?.let { setTextColor(it) }
-        setPadding(0, 12, 0, 12)
-        page.addView(this)
-    }
-
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        textSize = 16f
-        setOnClickListener { action() }
-        page.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-    }
-
-    private fun bar(name: String): ProgressBar {
-        text(name)
-        return ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            contentDescription = name
-            page.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-    }
-
-    private fun choice(name: String, key: String, start: Int, options: List<Pair<Int, String>>) {
-        text(name)
-        val group = RadioGroup(this)
-        for ((value, label) in options) group.addView(RadioButton(this).apply {
-            id = value + 100
-            text = label
-            textSize = 15f
-        })
-        group.check(store.getInt(key, start) + 100)
-        group.setOnCheckedChangeListener { _, id -> store.edit().putInt(key, id - 100).apply() }
-        page.addView(group)
-    }
-
-    private fun open(intent: Intent) {
-        try { startActivity(intent) } catch (error: Exception) { Toast.makeText(this, error.toString(), Toast.LENGTH_LONG).show() }
-    }
-
-    // MARK: the three pages
-
-    private fun setup() {
-        text("एक बार का सेटअप", 20f)
-        text("कॉल की आवाज़ Android आम ऐप्स को नहीं देता। यह सेटअप वह रास्ता खोलता है। इसके बाद Developer options बंद हो जाएँगे, और " +
-            "ऐप उन्हें सिर्फ़ रिकॉर्डिंग के दौरान ऑन करेगा।")
-        if (getSharedPreferences("pairing", MODE_PRIVATE).getBoolean("done", false)) {
-            text("पेयरिंग हो चुकी है। अब सिर्फ़ यह करें: Wi-Fi और Wireless debugging ऑन रखें और बटन दबाएँ।", color = green)
-            button("जुड़ाव पूरा करें") { PairService.start(this) }
-            button("Wireless debugging खोलें") { open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-            if (PairService.state.startsWith("FAILED")) text(PairService.state.removePrefix("FAILED: "), color = red)
-            button("शुरू से पेयरिंग करें") {
-                getSharedPreferences("pairing", MODE_PRIVATE).edit().clear().commit()
-                refreshSoon()
-            }
-            report()
-            return
-        }
-        text("1. फ़ोन को Wi-Fi से जोड़ें।")
-        text("2. Build number पर 7 बार टैप करें, ताकि Developer options खुल जाएँ। (About phone → Device identifiers)")
-        button("About phone खोलें") { open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
-        text("3. नीचे का बटन दबाएँ। खुलने वाले पेज में Wireless debugging ऑन करें, उसी के नाम पर टैप करें और \"Pair device with pairing code\" खोलें।\n\n" +
-            "4. वह पेज खुला रखें। ऊपर से नोटिफ़िकेशन खींचकर \"कोड डालें\" दबाएँ और 6 अंक लिखें।")
-        button("जोड़ना शुरू करें") {
-            PairService.start(this)
-            open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-        }
-        if (PairService.state.startsWith("FAILED")) text(PairService.state.removePrefix("FAILED: "), color = red)
-        report()
-    }
-
-    private fun ready() {
-        Now.message?.let { text(it, color = if (it.contains("दोनों की")) green else red) }
-        Now.saved?.let { uri -> button("▶ रिकॉर्डिंग देखें") { play(uri) } }
-        button("● रिकॉर्डिंग शुरू करें") { ask() }.apply { textSize = 20f }
-        text("मीटिंग में सबको बता दें कि आप रिकॉर्ड कर रहे हैं।", 14f)
-        choice("वीडियो", "size", 0, listOf(0 to "छोटी फ़ाइल (720p)", 1 to "साफ़ (1080p)"))
-        choice("आपकी आवाज़", "microphone", 0, listOf(0 to "तरीका 1", 1 to "तरीका 2 (सामने वाले को आप सुनाई न दें, तो यह)",
-            2 to "तरीका 3", 3 to "रिकॉर्ड न करें"))
-        if (Switches.areOn(this)) {
-            text("Developer options अभी ऑन हैं। बैंकिंग ऐप्स इस वजह से रुक सकते हैं।", 14f, red)
-            button("Developer options बंद करें") {
-                Switches.turnOff(this)
-                refreshSoon()
-            }
-        } else {
-            text("Developer options बंद हैं। ✓", 14f, green)
-        }
-        recordings()
-        report()
-    }
-
-    private fun report() {
-        if (Now.notes.isNotEmpty()) button("रिपोर्ट कॉपी करें") {
-            // The phone's model, how loud each side was, and errors. No sound and nothing personal.
-            val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app 0.4\n" +
-                "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
-            Toast.makeText(this, "कॉपी हो गई", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun running() {
-        when (Now.phase) {
-            Now.Phase.CONNECTING -> text("जुड़ रहे हैं… (30 सेकंड तक)\n\n\"Allow USB debugging?\" पूछे, तो \"Always allow\" पर टिक करके Allow दबाएँ।", 18f)
-            Now.Phase.SAVING -> text("सेव हो रहा है…", 18f)
-            else -> {
-                text("● रिकॉर्डिंग चल रही है", 18f, red)
-                clock = text("00:00:00", 40f)
-                otherBar = bar("सामने वाला")
-                voiceBar = if (store.getInt("microphone", 0) != 3) bar("आप") else null
-                text("अब मीटिंग पर जाएँ। रोकने के लिए यहाँ या नोटिफ़िकेशन में बटन दबाएँ।")
-            }
-        }
-        if (Now.phase != Now.Phase.SAVING) button("■ रोकें और सेव करें") { RecordService.stop(this) }.apply { textSize = 20f }
-    }
-
-    private fun refreshSoon() {
-        shown = ""
-        handler.removeCallbacksAndMessages(null)
-        refresh()
-    }
-
-    // MARK: recording
-
-    private fun ask() {
+    fun record() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         // The whole screen, so that the meeting stays in the picture when one switches apps.
-        val intent = if (Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-            else manager.createScreenCaptureIntent()
-        @Suppress("DEPRECATION") startActivityForResult(intent, 2)
+        consent.launch(if (Build.VERSION.SDK_INT >= 34) manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            else manager.createScreenCaptureIntent())
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
-        if (request == 2 && result == RESULT_OK && data != null) {
-            val microphone = store.getInt("microphone", 0)
-            RecordService.start(this, result, data, store.getInt("size", 0) == 0, if (microphone == 3) -1 else microphone)
-        }
+    // MARK: setup
+
+    fun isPaired() = getSharedPreferences("pairing", MODE_PRIVATE).getBoolean("done", false)
+    fun forgetPairing() { getSharedPreferences("pairing", MODE_PRIVATE).edit().clear().commit() }
+    fun openAbout() = open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+    fun openDeveloper() = open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+    fun pair() {
+        PairService.start(this)
+        if (!isPaired()) openDeveloper()
     }
 
-    private fun play(uri: Uri) = open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    fun copyReport() {
+        // The phone's model, how loud each side was, and errors. No sound and nothing personal.
+        val report = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, app ${BuildConfig.VERSION_NAME}\n" +
+            "other ${Now.otherBest}%, voice ${Now.voiceBest}%\n${Now.message}\n" + synchronized(Now.notes) { Now.notes.joinToString("\n") }
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("report", report))
+        say("रिपोर्ट कॉपी हो गई")
+    }
 
-    private fun recordings() {
-        val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE)
-        val list = mutableListOf<Triple<Uri, String, Long>>()
+    // MARK: recordings
+
+    fun load() {
+        val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DURATION, MediaStore.Video.Media.DATE_ADDED)
+        val list = mutableListOf<Recording>()
         try {
             contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?",
                 arrayOf("Movies/MeetRecorder%"), "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use {
-                while (it.moveToNext() && list.size < 8) {
-                    list += Triple(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0)), it.getString(1), it.getLong(2))
+                while (it.moveToNext()) {
+                    list += Recording(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, it.getLong(0)),
+                        it.getString(1).removeSuffix(".mp4"), it.getLong(2), it.getLong(3), it.getLong(4) * 1000)
                 }
             }
         } catch (_: Exception) { }
-        if (list.isEmpty()) return
-        text("रिकॉर्डिंग (Movies/MeetRecorder में)", 18f)
-        for ((uri, name, size) in list) button("${name.removeSuffix(".mp4")}  •  ${Formatter.formatShortFileSize(this, size)}") { play(uri) }
+        recordings = list
+    }
+
+    fun play(uri: Uri) = open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+
+    fun share(uri: Uri) = open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri(null, uri) }, "रिकॉर्डिंग भेजें"))
+
+    fun delete(uri: Uri) {
+        try {
+            contentResolver.delete(uri, null, null)
+        } catch (_: SecurityException) {
+            approval.launch(IntentSenderRequest.Builder(MediaStore.createDeleteRequest(contentResolver, listOf(uri)).intentSender).build())
+        }
+        load()
+    }
+
+    fun rename(uri: Uri, name: String) {
+        val clean = name.trim().replace(Regex("[\\\\/:*?\"<>|\\n]"), " ").take(100)
+        if (clean.isEmpty()) return
+        try {
+            write(uri, clean)
+        } catch (_: SecurityException) {
+            renaming = uri to clean
+            approval.launch(IntentSenderRequest.Builder(MediaStore.createWriteRequest(contentResolver, listOf(uri)).intentSender).build())
+        }
+        load()
+    }
+
+    private fun write(uri: Uri, name: String) {
+        try {
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "$name.mp4") }, null, null)
+        } catch (error: SecurityException) {
+            throw error
+        } catch (_: Exception) {
+            say("नाम नहीं बदला। शायद इस नाम की फ़ाइल पहले से है।")
+        }
     }
 }

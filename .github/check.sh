@@ -20,10 +20,14 @@ PY
   done
   return 1
 }
+shot() {      # a small picture in the log
+  adb exec-out screencap -p > /tmp/shot.png; ffmpeg -v error -y -i /tmp/shot.png -vf scale=400:-1 -q:v 6 /tmp/shot.jpg
+  echo "PICTURE $1"; base64 -w 4000 /tmp/shot.jpg | sed 's/^/PART /'; echo "PICTURE-END"
+}
 adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
 adb shell pm grant $ID android.permission.POST_NOTIFICATIONS
 adb shell am start -n $ID/.MainActivity >/dev/null; sleep 4
-adb exec-out screencap -p > /tmp/setup.png
+shot setup
 tap "जोड़ना शुरू करें" || bad "no setup button"; sleep 3; adb shell pidof $ID >/dev/null || bad "closed while waiting for the code"
 adb shell dumpsys notification --noredact | grep -q "Pair device with pairing code" || bad "no setup notification"
 echo "The setup notification is there."
@@ -55,9 +59,15 @@ tap "रिकॉर्डिंग शुरू" || bad "no record button"
 tap "^Allow$" 12 || echo "no question about debugging"
 tap "रोकें और सेव" 30 >/dev/null & sleep 0; kill $! 2>/dev/null
 for i in $(seq 1 40); do adb shell dumpsys notification --noredact | grep -q "रिकॉर्डिंग चल रही है" && break; sleep 1; done
-echo "recording after $i"; sleep 15; adb exec-out screencap -p > /tmp/recording.png
+echo "recording after $i"; sleep 15; shot recording
 tap "रोकें और सेव" || bad "no stop button"; sleep 8
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -30
+shot home-light; adb shell cmd uimode night yes; sleep 3; shot home-dark
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null; P=$(adb shell cat /sdcard/ui.xml | python3 -c '
+import re,sys,xml.etree.ElementTree as t
+for n in t.fromstring(sys.stdin.read()).iter("node"):
+    if n.get("content-desc")=="सेटिंग्स":
+        a=list(map(int,re.findall(r"\d+",n.get("bounds")))); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
+adb shell input tap $P; sleep 2; shot settings-dark; adb shell cmd uimode night no; adb shell input keyevent BACK; sleep 2
 FILE=$(adb shell ls /sdcard/Movies/MeetRecorder/ | tr -d '\r' | tail -1); [ -n "$FILE" ] || bad "no file"
 adb pull "/sdcard/Movies/MeetRecorder/$FILE" /tmp/out.mp4
 ffprobe -v error -show_entries stream=codec_name,width,height,duration,sample_rate -show_entries format=duration,size -of compact /tmp/out.mp4
