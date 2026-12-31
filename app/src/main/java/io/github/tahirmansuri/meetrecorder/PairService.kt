@@ -47,10 +47,10 @@ class PairService : Service() {
                     ?: throw IllegalArgumentException("कोड 6 अंकों का होता है")
                 val given = if (numbers.size > 1) numbers.first { it != code }.toInt() else port
                 check(given > 0) { "कोड वाला पेज खुला नहीं है" }
-                Now.notes += "pairing on port $given"
+                Now.note("pairing on port $given")
                 link.pair(host ?: "127.0.0.1", given, code)
                 store.edit().putBoolean("done", true).apply()
-                Now.notes += "paired"
+                Now.note("paired")
             }
             // Pairing lasts, so after a later failure only the connection has to be tried again.
             if (typed != null || store.getBoolean("done", false)) {
@@ -63,7 +63,7 @@ class PairService : Service() {
             wait(null)
         } catch (error: Throwable) {
             val what = error.message ?: error.javaClass.simpleName
-            Now.notes += "$step: $error"
+            Now.note("$step: $error")
             state = "FAILED: $step: $what"
             link.leave()
             wait("$step नहीं हुआ: $what")

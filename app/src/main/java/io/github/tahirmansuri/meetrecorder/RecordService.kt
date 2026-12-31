@@ -50,6 +50,11 @@ object Now {
     @Volatile var message: String? = null
     @Volatile var saved: Uri? = null
     val notes: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    fun note(text: String) {
+        android.util.Log.i("MeetRecorder", text)
+        if (notes.size < 300) notes += text
+    }
 }
 
 class RecordService : Service() {
@@ -104,7 +109,7 @@ class RecordService : Service() {
                 getSystemService(NotificationManager::class.java).notify(ID, note("रिकॉर्डिंग चल रही है"))
                 listen(pipe)
             } catch (error: Throwable) {
-                Now.notes += error.toString()
+                Now.note(error.toString())
                 finish(if (stopping) null else (error.message ?: error.toString()))
             }
         }
@@ -166,7 +171,7 @@ class RecordService : Service() {
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 8)
                     setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L)     // a still screen sends no pictures
                 }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                Now.notes += "$type ${width}x$height"
+                Now.note("$type ${width}x$height")
                 return codec
             } catch (error: Exception) {
                 problem = error
@@ -224,12 +229,12 @@ class RecordService : Service() {
                         Now.otherBest = maxOf(Now.otherBest, Now.other)
                         Now.voiceBest = maxOf(Now.voiceBest, Now.voice)
                     }
-                    SoundPipe.NOTE -> Now.notes += String(content.array())
+                    SoundPipe.NOTE -> Now.note(String(content.array()))
                 }
             }
         } catch (error: Throwable) {
             if (!stopping) {
-                Now.notes += error.toString()
+                Now.note(error.toString())
                 finish("रिकॉर्डिंग रुक गई: ${error.message}. तब तक का वीडियो सेव हो गया है।")
             }
         }
@@ -267,7 +272,7 @@ class RecordService : Service() {
             }
         } catch (error: Throwable) {
             if (!stopping) {
-                Now.notes += "encoder: $error"
+                Now.note("encoder: $error")
                 finish("रिकॉर्डिंग रुक गई: $error")
             }
         } finally {
@@ -349,7 +354,7 @@ class RecordService : Service() {
                     contentResolver.delete(uri, null, null)
                 }
             } catch (error: Throwable) {
-                Now.notes += "saving: $error"
+                Now.note("saving: $error")
                 message = "फ़ाइल सेव करने में दिक्कत आई: ${error.message}"
             }
             try { display?.release() } catch (_: Exception) { }

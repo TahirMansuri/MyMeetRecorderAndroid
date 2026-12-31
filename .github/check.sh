@@ -34,7 +34,7 @@ send() { adb shell am start-foreground-service -n $ID/.PairService --ez keep tru
 page() {
   adb shell am start -S -n com.android.settings/.SubSettings --es :settings:show_fragment com.android.settings.development.WirelessDebuggingFragment >/dev/null
   sleep 3; tap "Pair device with pairing code" 15 || bad "no pairing page"; sleep 4
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null; CODE=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9]{6}"' | grep -oE '[0-9]{6}' | head -1); echo "code: ${CODE:-none}"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null; CODE=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9]{6}"' | grep -oE '[0-9]{6}' | head -1); echo "code: ${CODE:-none}"; [ -n "$CODE" ] || { words; adb shell settings get global adb_wifi_enabled; adb shell dumpsys wifi | grep -m2 "mWifiInfo\|Wi-Fi is"; adb logcat -d -s MeetRecorder:*; bad "no code on the page"; }
 }
 allowed() { adb shell dumpsys package $ID | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 allowed && bad "the permission was there before pairing"
@@ -42,7 +42,7 @@ page; send 000000; sleep 6; allowed && bad "a wrong code was accepted"
 echo "wrong code refused"
 page; send "$CODE"
 for i in $(seq 1 40); do allowed && break; sleep 1; done
-adb wait-for-device; allowed || { adb logcat -d -s System.out:* System.err:* | tail -30; adb shell dumpsys notification --noredact | grep -A2 "android.title\|android.bigText" | tail -12; bad "pairing did not finish"; }
+adb wait-for-device; allowed || { adb logcat -d -s MeetRecorder:* | tail -30; adb shell dumpsys notification --noredact | grep -A2 "android.title\|android.bigText" | tail -12; bad "pairing did not finish"; }
 echo "PAIRED after $i seconds"; sleep 12; adb wait-for-device
 adb shell am force-stop com.android.settings
 adb shell appops set $ID PROJECT_MEDIA allow

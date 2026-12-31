@@ -78,10 +78,10 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
     fun finishPairing() {
         connectWireless()
         val answer = run("pm grant ${context.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
-        Now.notes += "grant: ${answer.trim().ifEmpty { "ok" }}"
+        Now.note("grant: ${answer.trim().ifEmpty { "ok" }}")
         if (!Switches.allowed(context)) throw IOException("इजाज़त नहीं मिली: $answer")
         // The setup is complete here. If the port fails, the first recording tries it again.
-        try { listenOnPort() } catch (error: Exception) { Now.notes += "port: $error" }
+        try { listenOnPort() } catch (error: Exception) { Now.note("port: $error" })
     }
 
     /** Finds the port that the phone announces on the Wi-Fi, and connects to it. */
@@ -100,14 +100,14 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
                     try {
                         leave()
                         if (connect(name, port)) {
-                            Now.notes += "connected on port $port"
+                            Now.note("connected on port $port")
                             return
                         }
                         problem = "फ़ोन ने जवाब नहीं दिया"
                     } catch (error: Exception) {
                         problem = error.message ?: error.javaClass.simpleName
                     }
-                    Now.notes += "connect $attempt $name:$port: $problem"
+                    Now.note("connect $attempt $name:$port: $problem")
                 }
             } finally {
                 finder.stop()
