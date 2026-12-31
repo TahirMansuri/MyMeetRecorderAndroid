@@ -25,7 +25,8 @@ adb shell pm grant $ID android.permission.POST_NOTIFICATIONS
 adb shell am start -n $ID/.MainActivity >/dev/null; sleep 4
 adb exec-out screencap -p > /tmp/setup.png
 tap "जोड़ना शुरू करें" || bad "no setup button"; sleep 3; adb shell pidof $ID >/dev/null || bad "closed while waiting for the code"
-adb shell dumpsys notification --noredact | grep -c "Pair device with pairing code"
+adb shell dumpsys notification --noredact | grep -q "Pair device with pairing code" || bad "no setup notification"
+echo "The setup notification is there."
 # The rest of the pairing needs a real phone. Its result is this permission:
 adb shell pm grant $ID android.permission.WRITE_SECURE_SETTINGS
 adb shell appops set $ID PROJECT_MEDIA allow

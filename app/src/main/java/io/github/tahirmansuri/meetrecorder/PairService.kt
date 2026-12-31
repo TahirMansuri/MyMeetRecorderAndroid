@@ -74,6 +74,7 @@ class PairService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, "pair").setSmallIcon(R.drawable.small).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(!asks)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (asks) {
             // The system writes the typed code into this intent, so it has to be changeable.
             val answer = PendingIntent.getForegroundService(this, 1, Intent(this, PairService::class.java),
