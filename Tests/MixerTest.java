@@ -28,7 +28,7 @@ public final class MixerTest {
         boolean even = true;
         for (short value : b.take(2880)) even &= value == 500;
         check(even, "uneven time stamps leave no clicks");
-        b.add(0, 1000, tone(900, 960), 960);
+        b.add(0, -5000, tone(900, 960), 960);
         check(b.take(960)[0] == 0, "late sound is dropped");
         Mixer c = new Mixer(1);
         boolean round = true;
