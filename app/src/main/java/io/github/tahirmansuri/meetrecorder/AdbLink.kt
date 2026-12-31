@@ -81,7 +81,7 @@ class AdbLink private constructor(private val context: Context) : AbsAdbConnecti
         Now.note("grant: ${answer.trim().ifEmpty { "ok" }}")
         if (!Switches.allowed(context)) throw IOException("इजाज़त नहीं मिली: $answer")
         // The setup is complete here. If the port fails, the first recording tries it again.
-        try { listenOnPort() } catch (error: Exception) { Now.note("port: $error" })
+        try { listenOnPort() } catch (error: Exception) { Now.note("port: $error") }
     }
 
     /** Finds the port that the phone announces on the Wi-Fi, and connects to it. */
