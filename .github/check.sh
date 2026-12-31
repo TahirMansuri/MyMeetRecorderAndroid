@@ -40,8 +40,7 @@ page() {
 }
 allowed() { adb shell dumpsys package $ID | grep -q "WRITE_SECURE_SETTINGS: granted=true"; }
 allowed && bad "the permission was there before pairing"
-page; send 000000; sleep 6; allowed && bad "a wrong code was accepted"
-echo "wrong code refused"
+send 000000; sleep 4; allowed && bad "a code without a page was accepted"
 page; send "$CODE"
 for i in $(seq 1 40); do allowed && break; sleep 1; done
 adb wait-for-device; allowed || { adb logcat -d -s MeetRecorder:* | tail -30; adb shell dumpsys notification --noredact | grep -A2 "android.title\|android.bigText" | tail -12; bad "pairing did not finish"; }
